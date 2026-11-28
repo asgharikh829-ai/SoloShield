@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.WifiLock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -143,9 +144,9 @@ private fun ExtrasRow(
                     colors = SwitchDefaults.colors(
                         checkedTrackColor = UacColors.ConnectedGreen,
                         checkedThumbColor = Color.White,
-                        uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                        uncheckedThumbColor = Color.White.copy(alpha = 0.88f),
-                        uncheckedBorderColor = Color.Transparent,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outline,
                     ),
                 )
             }
@@ -449,7 +450,7 @@ internal fun DataCapSettingsRow(showDivider: Boolean) {
                 progress = { fraction },
                 modifier = Modifier.fillMaxWidth().height(6.dp),
                 color = color ?: UacColors.ConnectedGreen,
-                trackColor = Color.White.copy(alpha = 0.10f),
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

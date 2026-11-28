@@ -47,7 +47,7 @@ android {
             "String",
             "SIGNING_CERT_SHA256",
             "\"" + (providers.gradleProperty("signingCertSha256").orNull
-                ?: "98:4C:1B:C8:23:41:8B:65:FE:9A:1D:8B:57:46:90:02:11:41:D4:52:6E:00:06:A8:75:6F:9C:22:ED:C8:3D:32") + "\"",
+                ?: "BB:0A:4F:E8:DC:12:DD:E8:36:30:18:7E:E7:FC:08:26:AC:E1:B2:46:4C:D3:49:64:49:A8:EA:AB:76:88:7E:ED") + "\"",
         )
         buildConfigField("boolean", "GPS_MOCK_TEST", "false")
 

@@ -91,6 +91,8 @@ object AutoConnector {
         EngineMode.UAC_POW -> 120_000L
         EngineMode.FOXY_FIREFOX -> 180_000L
         EngineMode.WIREGUARD -> 120_000L
+        // Its first connect also makes the free account (a proof-of-work puzzle, about a minute).
+        EngineMode.GEPH -> 180_000L
         EngineMode.UAC_DIRECT -> 60_000L
         EngineMode.XRAY_CF -> 75_000L
     }
@@ -105,6 +107,8 @@ object AutoConnector {
             .filterNot { it == EngineMode.WIREGUARD && WgTunnelStore.get(app).snapshot().tunnels.isEmpty() }
             // Firefox VPN needs a signed-in account; without one the attempt fails at once.
             .filterNot { it == EngineMode.FOXY_FIREFOX && !runCatching { com.uacspoofer.mobile.engine.foxy.FoxyAccount.get(app).hasStoredSession() }.getOrDefault(false) }
+            // Geph is only tried when its engine is in this build.
+            .filterNot { it == EngineMode.GEPH && !com.uacspoofer.mobile.engine.geph.GephEngine.available(app) }
             .ifEmpty { listOf(EngineModeStore.get(app).snapshot()) }
         job = scope.launch {
             val engines = EngineModeStore.get(app)

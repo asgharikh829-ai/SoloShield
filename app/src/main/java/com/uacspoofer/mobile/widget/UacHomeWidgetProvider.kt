@@ -259,6 +259,10 @@ class UacHomeWidgetProvider : AppWidgetProvider() {
 
         private fun px(density: Float, dp: Float): Int = (dp * density).toInt().coerceAtLeast(1)
 
+        private fun screenOn(app: Context): Boolean = runCatching {
+            app.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
+        }.getOrDefault(true)
+
         private fun syncGlow(app: Context) {
             val live = isGlowing(ConnectionStateStore.state.value)
             if (!live) {
@@ -274,6 +278,8 @@ class UacHomeWidgetProvider : AppWidgetProvider() {
                 while (isActive && glowGeneration.get() == generation) {
                     val state = ConnectionStateStore.state.value
                     if (!isGlowing(state)) break
+                    // Screen off: nobody sees the widget animate; check again in a second.
+                    if (!screenOn(app)) { delay(1_000L); continue }
                     val elapsed = SystemClock.elapsedRealtime() - started
                     val glow = 0.62f + 0.58f * (0.5f + 0.5f * sin(elapsed / 280.0).toFloat())
                     val phase = (elapsed % 1_800L) / 1_800f
@@ -299,7 +305,9 @@ class UacHomeWidgetProvider : AppWidgetProvider() {
                 while (isActive && ConnectionStateStore.state.value == ConnectionState.CONNECTED) {
                     val measuredAt = ConnectionMetricsStore.metrics.value.measuredAtMs
                     val fresh = measuredAt != null && System.currentTimeMillis() - measuredAt < 7_000L
-                    if (!fresh) {
+                    // The widget's ping is display-only: no probes through the tunnel while the
+                    // screen is off (tunnel health has its own watchdog in the service).
+                    if (!fresh && screenOn(app)) {
                         LivePing.awaitChipSlot(app) {
                             ConnectionStateStore.state.value == ConnectionState.CONNECTED
                         }

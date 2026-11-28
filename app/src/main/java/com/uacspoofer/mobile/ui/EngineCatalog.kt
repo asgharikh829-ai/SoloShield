@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FlightTakeoff
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.NearMe
@@ -94,8 +95,15 @@ internal object EngineCatalog {
         icon = Icons.Outlined.VpnKey, mode = EngineMode.WIREGUARD,
     )
 
+    /** Engine 7: Geph, free anonymous account made in the app (or the user's own). */
+    val Geph = EngineInfo(
+        key = "geph", latin = "Geph", persian = "Geph",
+        subtitleEn = "Free, no e-mail or file", subtitleFa = "رایگان، بدون ایمیل و فایل",
+        icon = Icons.Outlined.Hub, mode = EngineMode.GEPH,
+    )
+
     /** Every known engine, in rail order. */
-    val all: List<EngineInfo> = listOf(Parvaz, Sayeh, Shahpar, Tir, Rubah, WireGuard)
+    val all: List<EngineInfo> = listOf(Parvaz, Sayeh, Shahpar, Tir, Rubah, WireGuard, Geph)
     val subEngines: List<EngineInfo> = listOf(Nur, Abr, Pol, Auto)
 
     /** Engines that can be picked on the home rail: one per shipped [EngineMode]. */

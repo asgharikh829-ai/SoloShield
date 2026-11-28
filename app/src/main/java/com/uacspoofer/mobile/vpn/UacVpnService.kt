@@ -44,6 +44,9 @@ import com.uacspoofer.mobile.engine.foxy.FoxyStatusStore
 import com.uacspoofer.mobile.engine.wireguard.WgPhase
 import com.uacspoofer.mobile.engine.wireguard.WgStatusStore
 import com.uacspoofer.mobile.engine.wireguard.WireGuardConnectionCoordinator
+import com.uacspoofer.mobile.engine.geph.GephConnectionCoordinator
+import com.uacspoofer.mobile.engine.geph.GephPhase
+import com.uacspoofer.mobile.engine.geph.GephStatusStore
 import com.uacspoofer.mobile.engine.tor.TorDaemon
 import com.uacspoofer.mobile.engine.tor.TorEngineStore
 import com.uacspoofer.mobile.engine.tor.TorPhase
@@ -104,6 +107,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
@@ -180,7 +184,9 @@ class UacVpnService : VpnService() {
     private lateinit var directCoordinator: DirectConnectionCoordinator
     private lateinit var foxyCoordinator: FoxyConnectionCoordinator
     private lateinit var wgCoordinator: WireGuardConnectionCoordinator
+    private lateinit var gephCoordinator: GephConnectionCoordinator
     @Volatile private var wgHealthFailures = 0
+    @Volatile private var gephHealthFailures = 0
     @Volatile private var foxyHealthFailures = 0
     private lateinit var networkGuardStore: NetworkGuardStore
 
@@ -218,6 +224,7 @@ class UacVpnService : VpnService() {
         directCoordinator = DirectConnectionCoordinator(this)
         foxyCoordinator = FoxyConnectionCoordinator(this)
         wgCoordinator = WireGuardConnectionCoordinator(this)
+        gephCoordinator = GephConnectionCoordinator(this)
         networkGuardStore = NetworkGuardStore.get(this)
         androidx.core.content.ContextCompat.registerReceiver(
             this,
@@ -613,6 +620,7 @@ class UacVpnService : VpnService() {
                         activeEngine.isDirect -> connectDirectEngine(token, settings)
                         activeEngine.isFoxy -> connectFoxyEngine(token, settings)
                         activeEngine.isWireGuard -> connectWireGuardEngine(token, settings)
+                        activeEngine.isGeph -> connectGephEngine(token, settings)
                         else -> {
                             val profile = profileStore.selectedProfile()
                             connectXray(token, settings, profile)
@@ -643,6 +651,9 @@ class UacVpnService : VpnService() {
                 if (activeEngine.isWireGuard && ConnectionStateStore.state.value != ConnectionState.CONNECTING) {
                     WgStatusStore.reset()
                 }
+                if (activeEngine.isGeph && ConnectionStateStore.state.value != ConnectionState.CONNECTING) {
+                    GephStatusStore.reset()
+                }
             } catch (error: Throwable) {
                 if (activeEngine.isDirect && token != generation.get()) return@launch
                 ConnectRescueStore.hide()
@@ -662,6 +673,9 @@ class UacVpnService : VpnService() {
                 }
                 if (activeEngine.isWireGuard) {
                     WgStatusStore.update { it.copy(phase = WgPhase.FAILED, detail = error.message.orEmpty().take(160)) }
+                }
+                if (activeEngine.isGeph) {
+                    GephStatusStore.update { it.copy(phase = GephPhase.FAILED, detail = error.message.orEmpty().take(160)) }
                 }
                 if (activeEngine.isFoxy) {
                     val reason = FoxyErrors.persian(error)
@@ -718,6 +732,11 @@ class UacVpnService : VpnService() {
             activeEngine.isWireGuard -> {
                 wgCoordinator.reload(paused)
                 AppLogRepository.info(LogSource.SERVICE, "[WG] core reloaded pause=$paused")
+            }
+            activeEngine.isGeph -> {
+                // Pause is the Iran split's direct-only mode (the flag was set above).
+                check(gephCoordinator.supportsPause()) { "Pause needs «Iranian sites direct» for Geph" }
+                AppLogRepository.info(LogSource.SERVICE, "[GEPH] pause=$paused via the Iran split")
             }
             activeEngine.isPow || activeEngine.isTor -> {
                 // SOCKS split already honors the flag; live sockets were dropped in setTrafficPaused.
@@ -793,7 +812,7 @@ class UacVpnService : VpnService() {
         when {
             activeEngine.isFoxy -> foxyCoordinator.reload(VpnPauseStore.isPaused())
             activeEngine.isWireGuard -> wgCoordinator.reload(VpnPauseStore.isPaused())
-            activeEngine.isPow || activeEngine.isTor -> {
+            activeEngine.isPow || activeEngine.isTor || activeEngine.isGeph -> {
                 // SOCKS match is live; nothing to rebuild.
                 AppLogRepository.info(LogSource.SERVICE, "Whitelist live for PoW/Tor SOCKS (no reload)")
             }
@@ -927,6 +946,7 @@ class UacVpnService : VpnService() {
         if (activeEngine.isPow) runCatching { powCoordinator.forceRelease() }
         runCatching { foxyCoordinator.stop() }
         runCatching { wgCoordinator.stop() }
+        runCatching { gephCoordinator.stop() }
         connectJob?.cancel()
         connectJob = null
         healthJob?.cancel()
@@ -977,7 +997,7 @@ class UacVpnService : VpnService() {
     }
 
     private fun requestSwitchProfile() {
-        if (engineModeStore.snapshot().isTor || engineModeStore.snapshot().isPow || engineModeStore.snapshot().isFoxy || engineModeStore.snapshot().isWireGuard) {
+        if (engineModeStore.snapshot().isTor || engineModeStore.snapshot().isPow || engineModeStore.snapshot().isFoxy || engineModeStore.snapshot().isWireGuard || engineModeStore.snapshot().isGeph) {
             AppLogRepository.info(LogSource.SERVICE, "Profile switch ignored while a dedicated engine is selected")
             return
         }
@@ -1841,6 +1861,42 @@ class UacVpnService : VpnService() {
         AppLogRepository.success(LogSource.SERVICE, "[WG] WireGuard active ${wgCoordinator.activeLabel()}")
     }
 
+    /** Engine 7: Geph (geph5-client) behind the same TUN relay as Firefox VPN and Windscribe. */
+    private suspend fun connectGephEngine(token: Long, settings: AdvancedSettingsData) {
+        coroutineContext.ensureActive()
+        if (token != generation.get()) throw CancellationException("stale connect generation")
+        activeEngine = EngineMode.GEPH
+        gephHealthFailures = 0
+        GephStatusStore.reset()
+        runCatching { torCoordinator.stop() }
+        runCatching { powCoordinator.stop() }
+        runCatching { directCoordinator.stop() }
+        runCatching { foxyCoordinator.stop() }
+        runCatching { wgCoordinator.stop() }
+        runCatching { nativeTunEngine.stop() }
+        runCatching { proxyCore.stop() }
+        try {
+            gephCoordinator.connect(settings, sessionTunBackend) { candidateSettings -> establishTun(candidateSettings) }
+        } catch (error: Throwable) {
+            runCatching { gephCoordinator.stop() }
+            throw error
+        }
+        coroutineContext.ensureActive()
+        if (token != generation.get()) throw CancellationException("stale connect generation")
+        resourcesActive = true
+        if (!ConnectionStateStore.markConnected()) {
+            cleanupRoute()
+            resourcesActive = false
+            return
+        }
+        runCatching { updateNotification(connected = true) }
+            .onFailure { Log.w(TAG, "connected notification update failed", it) }
+        startStatsMonitor(token)
+        startHealthMonitor(token)
+        onSessionUp()
+        AppLogRepository.success(LogSource.SERVICE, "[GEPH] Geph active ${gephCoordinator.activeLabel()}")
+    }
+
     private fun requestApplyDirectExit() {
         if (!activeEngine.isDirect || disconnectInFlight) return
         val state = ConnectionStateStore.state.value
@@ -1930,7 +1986,7 @@ class UacVpnService : VpnService() {
         settings: AdvancedSettingsData,
     ): android.os.ParcelFileDescriptor? {
         val routing = AppRoutingPreferences.snapshot(this)
-        val torRelay = activeEngine.isTor || activeEngine.isFoxy || activeEngine.isWireGuard
+        val torRelay = activeEngine.isTor || activeEngine.isFoxy || activeEngine.isWireGuard || activeEngine.isGeph
         val dns = if (torRelay) TorTunRelayConfig.MAP_DNS else settings.nativeDns
         AppLogRepository.debug(
             LogSource.TUN,
@@ -2044,6 +2100,7 @@ class UacVpnService : VpnService() {
         runCatching { powCoordinator.stop() }
         runCatching { foxyCoordinator.stop() }
         runCatching { wgCoordinator.stop() }
+        runCatching { gephCoordinator.stop() }
         nativeTunEngine.stop()
         proxyCore.stop()
         TunPacketFilter.stop()
@@ -2067,6 +2124,7 @@ class UacVpnService : VpnService() {
         activeEngine.isDirect -> directCoordinator.tunStats()
         activeEngine.isFoxy -> foxyCoordinator.tunStats()
         activeEngine.isWireGuard -> wgCoordinator.tunStats()
+        activeEngine.isGeph -> gephCoordinator.tunStats()
         else -> nativeTunEngine.stats()
     }
 
@@ -2077,6 +2135,7 @@ class UacVpnService : VpnService() {
         activeEngine.isDirect -> TunStats.ZERO
         activeEngine.isFoxy -> TunStats.ZERO
         activeEngine.isWireGuard -> TunStats.ZERO
+        activeEngine.isGeph -> TunStats.ZERO
         else -> nativeTunEngine.probeStats()
     }
 
@@ -2088,6 +2147,7 @@ class UacVpnService : VpnService() {
         activeEngine.isDirect -> directCoordinator.isRunning()
         activeEngine.isFoxy -> foxyCoordinator.isRunning()
         activeEngine.isWireGuard -> wgCoordinator.isRunning()
+        activeEngine.isGeph -> gephCoordinator.isRunning()
         isProxyMode() -> proxyCore.isRunning()
         else -> nativeTunEngine.isRunning()
     }
@@ -2228,7 +2288,8 @@ class UacVpnService : VpnService() {
             while (true) {
                 if (token != generation.get() || !resourcesActive) return@launch
                 sampleSessionTraffic()
-                delay(statsIntervalMs())
+                val interval = statsIntervalMs()
+                if (isScreenInteractive()) delay(interval) else sleepUnlessScreenOn(interval)
             }
         }
         statsJob = job
@@ -2253,12 +2314,11 @@ class UacVpnService : VpnService() {
         }
     }
 
+    // Screen off: the counters are cumulative, so a slower read loses no traffic, it only
+    // updates the (unseen) numbers less often. Not used for tunnel recovery.
     private fun statsIntervalMs(): Long =
         if (!isScreenInteractive()) {
-            if (
-                batterySettings.snapshot().slowBackgroundStats ||
-                (activeEngine.isPow && powEngineStore.snapshot().optimizedMode)
-            ) STATS_INTERVAL_SCREEN_OFF_MS else STATS_INTERVAL_MS
+            STATS_INTERVAL_SCREEN_OFF_MS
         } else if (batterySettings.snapshot().slowNotification) {
             BATTERY_NOTIFICATION_INTERVAL_MS
         } else {
@@ -2333,15 +2393,23 @@ class UacVpnService : VpnService() {
     }
 
     /** Screen on after a pause: one light request through Xray so DNS, route and NAT are warm before the user taps. */
+    /** Wakes the screen-off-stretched stats and notification loops the moment the screen turns on. */
+    private val screenWake = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    private suspend fun sleepUnlessScreenOn(ms: Long) {
+        kotlinx.coroutines.withTimeoutOrNull(ms) { screenWake.first() }
+    }
+
     private val screenOnReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+            screenWake.tryEmit(Unit)
             maybePrewarm("screen-on")
         }
     }
 
     private fun maybePrewarm(reason: String) {
         if (!resourcesActive || ConnectionStateStore.state.value != ConnectionState.CONNECTED) return
-        if (activeEngine.isTor || activeEngine.isPow || activeEngine.isDirect || activeEngine.isFoxy || activeEngine.isWireGuard) return
+        if (activeEngine.isTor || activeEngine.isPow || activeEngine.isDirect || activeEngine.isFoxy || activeEngine.isWireGuard || activeEngine.isGeph) return
         if (!advancedSettingsStore.snapshot().prewarm) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastPrewarmAt < PREWARM_MIN_GAP_MS) return
@@ -2400,6 +2468,25 @@ class UacVpnService : VpnService() {
                     if (wgHealthFailures >= 3) {
                         AppLogRepository.warning(LogSource.SERVICE, "[WG] 3 failed checks through the tunnel; reconnecting")
                         scheduleRuntimeRecovery(token, "WireGuard watchdog failed", penalizeCandidate = false)
+                        return@launch
+                    }
+                    if (!ok) nextDelayMs = 15_000L
+                    continue
+                }
+                if (activeEngine.isGeph) {
+                    if (!activeCoreRunning()) {
+                        AppLogRepository.warning(LogSource.SERVICE, "[GEPH] engine or relay exited; recovering")
+                        scheduleRuntimeRecovery(token, "Geph exited", penalizeCandidate = false)
+                        return@launch
+                    }
+                    nextDelayMs = FOXY_WATCHDOG_INTERVAL_MS
+                    if (VpnPauseStore.isPaused() || !isScreenInteractive()) continue
+                    val ok = runCatching { gephCoordinator.healthy() }.getOrDefault(false)
+                    if (token != generation.get() || !resourcesActive) return@launch
+                    gephHealthFailures = if (ok) 0 else gephHealthFailures + 1
+                    if (gephHealthFailures >= 3) {
+                        AppLogRepository.warning(LogSource.SERVICE, "[GEPH] 3 failed checks through the tunnel; reconnecting")
+                        scheduleRuntimeRecovery(token, "Geph watchdog failed", penalizeCandidate = false)
                         return@launch
                     }
                     if (!ok) nextDelayMs = 15_000L
@@ -2604,6 +2691,7 @@ class UacVpnService : VpnService() {
                         activeEngine.isDirect -> connectDirectEngine(recoveryToken, settings)
                         activeEngine.isFoxy -> connectFoxyEngine(recoveryToken, settings)
                         activeEngine.isWireGuard -> connectWireGuardEngine(recoveryToken, settings)
+                        activeEngine.isGeph -> connectGephEngine(recoveryToken, settings)
                         else -> connectXray(recoveryToken, settings, profile, recovering = true)
                     }
                 }
@@ -2722,6 +2810,7 @@ class UacVpnService : VpnService() {
         activeEngine.isFoxy -> foxyCoordinator.socksPort().takeIf { it > 0 }
             ?: FoxyEngineStore.get(this).snapshot().socksPort
         activeEngine.isWireGuard -> wgCoordinator.socksPort().takeIf { it > 0 } ?: advancedSettingsStore.snapshot().socksPort
+        activeEngine.isGeph -> gephCoordinator.socksPort().takeIf { it > 0 } ?: advancedSettingsStore.snapshot().socksPort
         activeEngine.isTor -> torCoordinator.publicSocksPort().takeIf { it > 0 }
             ?: torEngineStore.snapshot().socksPort
         else -> advancedSettingsStore.snapshot().socksPort
@@ -2872,11 +2961,15 @@ class UacVpnService : VpnService() {
                             }
                         }
                     }
+                    if (!interactive) {
+                        // Nothing is posted while the screen is off: no reason to wake every second.
+                        sleepUnlessScreenOn(STATS_INTERVAL_SCREEN_OFF_MS)
+                        continue
+                    }
                     delay(
                         when {
                             !batterySettings.snapshot().slowNotification -> NOTIFICATION_TRAFFIC_INTERVAL_MS
-                            interactive -> BATTERY_NOTIFICATION_INTERVAL_MS
-                            else -> STATS_INTERVAL_SCREEN_OFF_MS
+                            else -> BATTERY_NOTIFICATION_INTERVAL_MS
                         },
                     )
                 }
@@ -3020,6 +3113,7 @@ class UacVpnService : VpnService() {
         return when {
             engine.isFoxy -> "Firefox VPN"
             engine.isWireGuard -> "WireGuard"
+            engine.isGeph -> "Geph"
             engine.isTor -> "Tor"
             engine.isPow -> "Psiphon/WARP"
             engine.isDirect -> "Direct"

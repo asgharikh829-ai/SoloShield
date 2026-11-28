@@ -204,6 +204,11 @@ private fun PowSettingsPanel(onOpenCountries: () -> Unit) {
         PowCoreConfig.RECIPE_MASQUE_H2 to homeLtr("MASQUE · HTTP/2"),
         PowCoreConfig.RECIPE_MASQUE_H3 to homeLtr("MASQUE · HTTP/3"),
         PowCoreConfig.RECIPE_MASQUE_H3_OVER_H2 to homeLtr(PowCoreConfig.H3_NEW_METHOD_LABEL),
+        // WARP-in-WARP: a second WARP WireGuard tunnel inside the first (the core's `gool`,
+        // two WARP identities registered by the core itself). Slower, for lines where a plain
+        // WARP handshake is singled out.
+        PowCoreConfig.RECIPE_WOW_ANY to homeText("WARP-in-WARP", "WARP داخل WARP"),
+        PowCoreConfig.RECIPE_WOW_V6 to homeText("WARP-in-WARP · IPv6", "WARP داخل WARP · IPv6"),
     ).map { (id, title) -> PowMenuChoice(id, title, recipeHint(id)) }
     val scans = listOf(
         PowMenuChoice(
@@ -738,8 +743,8 @@ private fun recipeHint(recipe: String): String = when (recipe) {
         "WARP داخل WARP، فقط روی IPv6.",
     )
     PowCoreConfig.RECIPE_WOW_ANY -> homeText(
-        "WARP inside WARP, over IPv4 and IPv6.",
-        "WARP داخل WARP، روی IPv4 و IPv6.",
+        "A second WARP WireGuard tunnel inside the first, over IPv4 and IPv6. Slower; for lines that block plain WARP.",
+        "یک تونل WireGuard دوم WARP از داخل تونل اول، روی IPv4 و IPv6. کندتر؛ برای خط‌هایی که WARP ساده را می‌بندند.",
     )
     PowCoreConfig.RECIPE_MASQUE_H2 -> homeText(
         "Tries saved clean addresses first, then scans HTTP/2 and saves any new one.",

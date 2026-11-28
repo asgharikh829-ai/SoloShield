@@ -290,7 +290,14 @@ internal fun ServersTab(
     }
 
     // Grouping/sorting hundreds of rows (with country-name lookups) runs off the main thread.
-    val groups by androidx.compose.runtime.produceState(emptyList<CountryGroup>(), fastest.rows, engineFilter) {
+    val gephExits by remember(context) { com.uacspoofer.mobile.engine.geph.GephStore.get(context) }.exits.collectAsStateWithLifecycle()
+    LaunchedEffect(engineFilter) {
+        // Geph's exit list comes from the network; fetch it once when its countries are asked for.
+        if (engineFilter == EngineMode.GEPH.id && gephExits.isEmpty() && com.uacspoofer.mobile.engine.geph.GephEngine.available(context)) {
+            withContext(Dispatchers.IO) { com.uacspoofer.mobile.engine.geph.GephProbe.refreshExits(context) }
+        }
+    }
+    val groups by androidx.compose.runtime.produceState(emptyList<CountryGroup>(), fastest.rows, engineFilter, gephExits) {
         value = withContext(Dispatchers.Default) { buildGroups(context, fastest.rows, engineFilter) }
     }
     val q = query.trim()
@@ -377,7 +384,7 @@ internal fun ServersTab(
                     item(key = "engines") {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SChip("همه موتورها", selected = engineFilter == null) { engineFilter = null }
-                            listOf(EngineMode.XRAY_CF, EngineMode.FOXY_FIREFOX, EngineMode.TOR_WEBTUNNEL, EngineMode.UAC_POW).forEach { m ->
+                            listOf(EngineMode.XRAY_CF, EngineMode.FOXY_FIREFOX, EngineMode.TOR_WEBTUNNEL, EngineMode.UAC_POW, EngineMode.GEPH).forEach { m ->
                                 SChip(m.fa, selected = engineFilter == m.id) { engineFilter = if (engineFilter == m.id) null else m.id }
                             }
                         }
@@ -678,6 +685,14 @@ private fun buildGroups(context: Context, rows: List<FastRow>, engineFilter: Str
         val cached = runCatching { com.uacspoofer.mobile.engine.pow.PowEngineStore.get(context).snapshot() }.getOrNull()
         PowRegions.options(emptyList()).forEach { engineCodes.getOrPut(it.uppercase()) { mutableListOf() } += EngineMode.UAC_POW }
         cached?.let { }
+    }
+    if (engineFilter == null || engineFilter == EngineMode.GEPH.id) {
+        // Only the countries this Geph account may use: a free account sees free exits only.
+        val geph = com.uacspoofer.mobile.engine.geph.GephStore.get(context).exits.value
+        val level = com.uacspoofer.mobile.engine.geph.GephAccount.level(context)
+        com.uacspoofer.mobile.engine.geph.GephExits.countries(geph, level).forEach {
+            engineCodes.getOrPut(it.code) { mutableListOf() } += EngineMode.GEPH
+        }
     }
     val codes = (byCode.keys + engineCodes.keys).distinct()
     return codes.map { CountryGroup(it, byCode[it].orEmpty().sortedBy { r -> r.pingMs ?: Long.MAX_VALUE }, engineCodes[it].orEmpty()) }

@@ -40,6 +40,8 @@ data class AutoEngineSettings(
             EngineMode.WIREGUARD,
             EngineMode.TOR_WEBTUNNEL,
             EngineMode.UAC_POW,
+            // Geph right after Psiphon: no setup, the free account is made on first use.
+            EngineMode.GEPH,
             EngineMode.UAC_DIRECT,
         )
     }
@@ -70,11 +72,18 @@ class AutoEngineStore private constructor(context: Context) {
     }
 
     private fun normalize(value: AutoEngineSettings): AutoEngineSettings {
-        val order = (value.order.distinct() + EngineMode.entries).distinct().filter { it in EngineMode.entries }
+        val order = withGephAfterPsiphon(value.order.distinct())
+            .let { (it + EngineMode.entries).distinct() }.filter { it in EngineMode.entries }
         return value.copy(order = order, included = value.included.intersect(EngineMode.entries.toSet()))
     }
 
-    private fun read(): AutoEngineSettings = runCatching {
+    private fun read(): AutoEngineSettings = readRaw().let { s ->
+        // Geph arrived in 1.0.4: include it once for existing users (it needs no setup).
+        if (prefs.getBoolean(KEY_GEPH_MIGRATED, false) || !prefs.contains(KEY_INCLUDED)) s
+        else s.copy(included = s.included + EngineMode.GEPH)
+    }
+
+    private fun readRaw(): AutoEngineSettings = runCatching {
         val order = prefs.getString(KEY_ORDER, null)?.split(',')?.mapNotNull(::modeOf)
             ?: AutoEngineSettings.DEFAULT_ORDER
         val storedIncluded = prefs.getString(KEY_INCLUDED, null)?.split(',')?.mapNotNull(::modeOf)?.toSet()
@@ -126,6 +135,7 @@ class AutoEngineStore private constructor(context: Context) {
             .putString(KEY_RESULTS, results.toString())
             .putString(KEY_MEMORY, memory.toString())
             .putBoolean(KEY_WG_MIGRATED, true)
+            .putBoolean(KEY_GEPH_MIGRATED, true)
             .apply()
     }
 
@@ -139,6 +149,14 @@ class AutoEngineStore private constructor(context: Context) {
         private const val KEY_RESULTS = "results"
         private const val KEY_MEMORY = "memory"
         private const val KEY_WG_MIGRATED = "wg_migrated"
+        private const val KEY_GEPH_MIGRATED = "geph_migrated"
+
+        /** A saved order from before Geph gets it right after Psiphon (the PoW engine), not last. */
+        internal fun withGephAfterPsiphon(order: List<EngineMode>): List<EngineMode> {
+            if (EngineMode.GEPH in order) return order
+            val at = order.indexOf(EngineMode.UAC_POW)
+            return if (at < 0) order + EngineMode.GEPH else order.take(at + 1) + EngineMode.GEPH + order.drop(at + 1)
+        }
         private const val MAX_NETWORKS = 24
 
         private fun modeOf(id: String): EngineMode? = EngineMode.entries.firstOrNull { it.id == id.trim() }

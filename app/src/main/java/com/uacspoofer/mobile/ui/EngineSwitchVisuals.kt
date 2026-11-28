@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.ui.graphics.StrokeCap
@@ -96,6 +97,7 @@ internal fun EngineMode.identityAccent(): Color = when (this) {
     EngineMode.UAC_DIRECT -> Color(0xFFFFC46B)
     EngineMode.FOXY_FIREFOX -> Color(0xFFFF9A5C)
     EngineMode.WIREGUARD -> Color(0xFFE85D63)
+    EngineMode.GEPH -> Color(0xFF8FD16A)
 }
 
 internal fun EngineMode.toHomeRemoteSlot(): HomeRemoteSlot = when (this) {
@@ -105,6 +107,7 @@ internal fun EngineMode.toHomeRemoteSlot(): HomeRemoteSlot = when (this) {
     EngineMode.UAC_DIRECT -> HomeRemoteSlot.EngineDirect
     EngineMode.FOXY_FIREFOX -> HomeRemoteSlot.Other
     EngineMode.WIREGUARD -> HomeRemoteSlot.Other
+    EngineMode.GEPH -> HomeRemoteSlot.Other
 }
 
 @Composable
@@ -115,6 +118,7 @@ internal fun EngineMode.switchContentDescription(): String = when (this) {
     EngineMode.UAC_DIRECT -> homeText("Direct engine", "موتور Direct")
     EngineMode.FOXY_FIREFOX -> homeText("Firefox VPN engine", "موتور Firefox VPN")
     EngineMode.WIREGUARD -> homeText("WireGuard engine", "موتور WireGuard")
+    EngineMode.GEPH -> homeText("Geph engine", "موتور Geph")
 }
 
 private fun EngineMode.identityIcon(): ImageVector = when (this) {
@@ -124,6 +128,7 @@ private fun EngineMode.identityIcon(): ImageVector = when (this) {
     EngineMode.UAC_DIRECT -> DirectArrowIcon
     EngineMode.FOXY_FIREFOX -> Icons.Outlined.Pets
     EngineMode.WIREGUARD -> Icons.Outlined.VpnKey
+    EngineMode.GEPH -> Icons.Outlined.Hub
 }
 
 private fun EngineMode.shortName(): String = info.latin

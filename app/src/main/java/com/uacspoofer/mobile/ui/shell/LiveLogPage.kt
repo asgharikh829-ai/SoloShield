@@ -63,6 +63,11 @@ import com.uacspoofer.mobile.ui.LogExportSheet
 @Composable
 internal fun LiveLogPage(onBack: () -> Unit) {
     val sx = LocalSx.current
+    // Full DEBUG detail only while someone is reading it (AppLogRepository.viewerOpen).
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        AppLogRepository.viewerOpen = true
+        onDispose { AppLogRepository.viewerOpen = false }
+    }
     val logs by AppLogRepository.entries.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()

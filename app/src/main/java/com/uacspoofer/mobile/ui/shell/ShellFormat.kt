@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FlightTakeoff
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.NearMe
@@ -30,6 +31,7 @@ val EngineMode.icon: ImageVector
         EngineMode.UAC_DIRECT -> Icons.Outlined.NearMe
         EngineMode.FOXY_FIREFOX -> Icons.Outlined.Pets
         EngineMode.WIREGUARD -> Icons.Outlined.VpnKey
+        EngineMode.GEPH -> Icons.Outlined.Hub
     }
 
 val EngineMode.descFa: String
@@ -40,6 +42,7 @@ val EngineMode.descFa: String
         EngineMode.UAC_DIRECT -> "مستقیم، بدون سرور (عبور از DPI)"
         EngineMode.FOXY_FIREFOX -> "Firefox VPN (MASQUE) با حساب خودتان"
         EngineMode.WIREGUARD -> "کانفیگ WireGuard خودتان، Proton VPN یا Windscribe با حساب خودتان"
+        EngineMode.GEPH -> "Geph رایگان، بدون ایمیل و فایل؛ یا حساب Geph خودتان"
     }
 
 object SubEngines {

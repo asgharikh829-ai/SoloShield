@@ -29,8 +29,33 @@ object AppLogRepository {
     @Volatile var adaptLogcatMirror: Boolean = true
     private const val ADAPT_LOGCAT_TAG = "SMG-ADAPT"
 
+    /**
+     * True while the live log page is on screen. With it closed, DEBUG lines are capped at
+     * [DEBUG_CAP_PER_WINDOW] per [DEBUG_WINDOW_MS]: a chatty engine no longer copies the whole
+     * log list hundreds of times a minute in the background. INFO and above are always kept.
+     */
+    @Volatile var viewerOpen: Boolean = false
+    private const val DEBUG_WINDOW_MS = 10_000L
+    private const val DEBUG_CAP_PER_WINDOW = 40
+    @Volatile private var debugWindowStart = 0L
+    @Volatile private var debugInWindow = 0
+    private val timeFormat = ThreadLocal.withInitial { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
+
     init {
         info(LogSource.APP, "Live logging initialized")
+    }
+
+    /** Whether a DEBUG line may be kept now (always while the live log page is open). */
+    internal fun admitDebug(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (viewerOpen) return true
+        synchronized(lock) {
+            if (nowMs - debugWindowStart > DEBUG_WINDOW_MS || nowMs < debugWindowStart) {
+                debugWindowStart = nowMs
+                debugInWindow = 0
+            }
+            debugInWindow++
+            return debugInWindow <= DEBUG_CAP_PER_WINDOW
+        }
     }
 
     fun debug(source: LogSource, message: String) = append(LogLevel.DEBUG, source, message)
@@ -64,6 +89,7 @@ object AppLogRepository {
             .trim()
             .take(2_000)
         if (message.isEmpty()) return
+        if (level == LogLevel.DEBUG && !admitDebug()) return
         if (source == LogSource.POW && powLogcatMirror) mirrorToLogcat(level, message)
         if (source == LogSource.TOR && torLogcatMirror) mirrorToLogcat(level, message, TOR_LOGCAT_TAG)
         if (source == LogSource.ADAPTIVE && adaptLogcatMirror) mirrorToLogcat(level, message, ADAPT_LOGCAT_TAG)
@@ -71,7 +97,7 @@ object AppLogRepository {
 
         val entry = AppLogEntry(
             id = sequence.incrementAndGet(),
-            timestamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date()),
+            timestamp = timeFormat.get()!!.format(Date()),
             level = level,
             source = source,
             message = message,

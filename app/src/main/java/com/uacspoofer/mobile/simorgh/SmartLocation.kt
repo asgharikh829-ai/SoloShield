@@ -72,6 +72,8 @@ object SmartLocation {
                 target = Target(EngineMode.UAC_POW, ""),
             )
             EngineMode.TOR_WEBTUNNEL -> SmartPick("", "خودکار (سریع‌ترین)", engineDisplayName(engine), Target(EngineMode.TOR_WEBTUNNEL, ""))
+            EngineMode.GEPH -> fastest { it.engine == EngineMode.GEPH }?.let(::rowPick)
+                ?: SmartPick("", "خودکار (سریع‌ترین)", engineDisplayName(engine), Target(EngineMode.GEPH, ""), measured = false)
             EngineMode.UAC_DIRECT -> SmartPick("", "مستقیم (بدون سرور)", engineDisplayName(engine), Target(EngineMode.UAC_DIRECT, ""))
         }
     }

@@ -33,7 +33,8 @@
 - **Auto**: موتورها را به ترتیب امتحان می‌کند و راهی را که روی شبکه‌ی شما جواب داده به خاطر می‌سپارد.
 - **Xray**: کانفیگ و اشتراک خودتان (VLESS، VMess، Trojan، Shadowsocks، Reality، WS، gRPC و …).
 - **Firefox VPN**: با حساب رایگان فایرفاکس، همراه روش‌های ضدفیلتر (TLS fragment، record fragment، IP تمیز) و حالت‌های HTTP/1.1، HTTP/2 و HTTP/3.
-- **Cloudflare WARP**، **Psiphon**، **Psiphon + WARP**
+- **Cloudflare WARP**، **Psiphon**، **Psiphon + WARP** و گزینه‌ی **WARP داخل WARP** (یک تونل WireGuard دوم از داخل تونل اول)
+- **Geph**: رایگان و بدون ایمیل، رمز یا فایل؛ برنامه بار اول خودش یک حساب ناشناس رایگان Geph می‌سازد. ورود با کد حساب Geph خودتان هم ممکن است. انتخاب کشور خروجی (برای حساب رایگان فقط کشورهای رایگان)، «خودکار» بر اساس کمترین پینگ اندازه‌گیری‌شده، و سایت‌های ایرانی (.ir) بیرون از تونل.
 - **Tor + WebTunnel** با انتخاب کشور خروجی
 - **WireGuard**: کانفیگ خودتان، Proton VPN، Windscribe
 - **Direct** و **DNS گیم**
@@ -55,7 +56,7 @@
 موقع گزارش مشکل، از داخل برنامه «گزارش مشکل» را بزنید و لاگ را بفرستید.
 
 ### ساخت از سورس
-ساخت فقط با GitHub Actions انجام می‌شود (`.github/workflows/build.yml`). برای جزئیات فنی `docs/HANDOFF.md` را ببینید.
+ساخت فقط با GitHub Actions انجام می‌شود (`.github/workflows/build.yml`). برای جزئیات فنی `docs/HANDOFF.md` و برای موتور Geph `docs/GEPH.md` را ببینید. موتور Geph (`libgeph.so`) در همان CI از سورس عمومی Geph (geph5-client v0.5.5) ساخته می‌شود.
 
 ### مجوز
 این برنامه تحت مجوز GNU AGPL-3.0 منتشر می‌شود. اطلاعیه‌ها در `LICENSE`، `NOTICE.md` و `THIRD_PARTY_NOTICES.md` آمده‌اند. نام، آرم و تصاویر «بلک دی» جزو مجوز کد نیستند.
@@ -74,7 +75,8 @@
 - **Auto**: tries engines in order and remembers what worked on your network.
 - **Xray**: your own configs and subscriptions (VLESS, VMess, Trojan, Shadowsocks, Reality, WS, gRPC, …).
 - **Firefox VPN**: free Firefox account, with anti-censorship methods (TLS fragment, record fragment, clean IP) and HTTP/1.1, HTTP/2, HTTP/3 modes.
-- **Cloudflare WARP**, **Psiphon**, **Psiphon + WARP**
+- **Cloudflare WARP**, **Psiphon**, **Psiphon + WARP**, and a **WARP-in-WARP** option (a second WireGuard tunnel inside the first)
+- **Geph**: free, no e-mail, password or file; on first use the app makes an anonymous free Geph account itself. Signing in with your own Geph account code also works. Exit-country picker (free exits only on a free account), "automatic" by lowest measured latency, and Iranian (.ir) sites kept outside the tunnel.
 - **Tor + WebTunnel** with exit-country selection
 - **WireGuard**: your own config, Proton VPN, Windscribe
 - **Direct** and **Game DNS**
@@ -94,7 +96,7 @@ Get `Blackdey-<version>-arm64-v8a.apk` (64-bit phones) or `Blackdey-<version>-ar
 - Help group: [t.me/theacprojectgp](https://t.me/theacprojectgp)
 
 ### Building
-Builds run only in GitHub Actions (`.github/workflows/build.yml`). See `docs/HANDOFF.md` for technical notes.
+Builds run only in GitHub Actions (`.github/workflows/build.yml`). See `docs/HANDOFF.md` for technical notes and `docs/GEPH.md` for the Geph engine. Geph (`libgeph.so`) is built in the same CI from Geph's public source (geph5-client v0.5.5).
 
 ### License
 Released under GNU AGPL-3.0. See `LICENSE`, `NOTICE.md` and `THIRD_PARTY_NOTICES.md`. The Blackdey name, logo and artwork are not covered by the code licence.

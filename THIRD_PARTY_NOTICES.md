@@ -107,6 +107,18 @@ The manual ClientHello fragmentation presets are adapted from [patterniha/Server
 - License: MIT
 - Upstream: https://github.com/Vauth/FoxyVPN
 
+## Geph 5 client (geph5-client)
+
+- Version: tag `geph5-client-v0.5.5`
+- Commit: `cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35`
+- Purpose: the Geph engine (engine 7), run as the separate executable `libgeph.so` (arm64-v8a, armeabi-v7a) with a loopback SOCKS5 and a unix-socket control channel; it is not linked into the app
+- License: MPL-2.0 for `binaries/geph5-client` (its Cargo.toml), ISC for the workspace libraries it uses (sillad, picomux, mizaru2, geph5-misc-rpc, geph5-broker-protocol, nanorpc-sillad and the other `libraries/*` crates). The upstream repository ships no LICENSE file; the licences are the ones declared in its Cargo manifests. MPL-2.0 is file-level copyleft and compatible with this app's AGPL-3.0 (MPL-2.0 section 3.3).
+- Bundled license: `third_party/geph5-LICENSE.txt` (MPL-2.0 text)
+- Upstream: https://github.com/geph-official/geph5
+- Source: built unmodified in CI (`.github/workflows/build.yml`, Rust + cargo-ndk, Android API 24) from the exact tag above; the source of every file is that tag. Its Rust dependencies keep their own licences (Cargo.lock at that tag), including OpenSSL (Apache-2.0, vendored by `native-tls`) and SQLite (public domain, bundled by `libsqlite3-sys`).
+- Kotlin side (`engine/geph`): written for this app; the broker addresses and keys in `GephConfig.kt` are copied from upstream `binaries/geph5-app/default-config.yaml` at the same tag.
+- Geph is a trademark of its owners; this app is not affiliated with or endorsed by Geph.
+
 ## Natural Earth
 
 - Data: Admin 0 – Countries, 1:50m (`ne_50m_admin_0_countries`)

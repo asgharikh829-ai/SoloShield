@@ -24,6 +24,7 @@ enum class EngineChoice(
     WARP("Cloudflare WARP", "WireGuard / MASQUE روی شبکه‌ی کلودفلر", EngineMode.UAC_POW, PowEngineSettings.EXIT_WARP),
     FIREFOX("Firefox VPN", "MASQUE با حساب فایرفاکس خودتان", EngineMode.FOXY_FIREFOX),
     PSIPHON("Psiphon", "بدون کانفیگ، مقاوم در فیلترینگ سنگین", EngineMode.UAC_POW, PowEngineSettings.EXIT_PSIPHON),
+    GEPH("Geph", "بدون ایمیل و فایل، حساب رایگان ناشناس داخل برنامه", EngineMode.GEPH),
     PSIPHON_WARP("Psiphon + WARP", "دو لایه: Psiphon از روی WARP", EngineMode.UAC_POW, PowEngineSettings.EXIT_CHAIN),
     TOR("Tor + WebTunnel", "بیشترین ناشناسی، سرعت کمتر", EngineMode.TOR_WEBTUNNEL),
     WIREGUARD("Windscribe", "حساب رایگان Windscribe خودتان، ضد سانسور ایران", EngineMode.WIREGUARD),
@@ -84,4 +85,5 @@ fun engineDisplayName(mode: EngineMode, powExit: String = PowEngineSettings.EXIT
     EngineMode.UAC_DIRECT -> "Direct"
     EngineMode.FOXY_FIREFOX -> "Firefox VPN"
     EngineMode.WIREGUARD -> "Windscribe"
+    EngineMode.GEPH -> "Geph"
 }

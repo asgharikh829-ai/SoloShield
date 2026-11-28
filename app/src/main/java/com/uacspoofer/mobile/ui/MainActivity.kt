@@ -154,6 +154,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Geph's helper engine (account and exit-list questions) has nothing to do once the
+        // app is out of sight: stop it now instead of letting it idle in the background.
+        com.uacspoofer.mobile.engine.geph.GephEngine.onAppBackground()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

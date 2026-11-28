@@ -61,10 +61,11 @@ internal val GUIDE: List<GuideSection> = listOf(
         listOf(
             GuideItem("کدام موتور را انتخاب کنم؟", "اگر مطمئن نیستید Auto را روشن بگذارید. Auto موتورها را به ترتیبی که در تنظیمات Auto چیده‌اید امتحان می‌کند و موتوری که روی هر شبکه وصل شده را برای دفعه‌ی بعد به خاطر می‌سپارد.", "تنظیمات Auto" to Route.AUTO_SETTINGS),
             GuideItem("Xray", "با کانفیگ‌ها و لینک اشتراک خودتان کار می‌کند (VLESS، VMess، Trojan، Reality). معمولاً سریع‌ترین گزینه است.", "تنظیمات Xray" to Route.XRAY_SETTINGS),
-            GuideItem("Cloudflare WARP و Psiphon", "بدون نیاز به کانفیگ. WARP تونل WireGuard/MASQUE کلودفلر است و Psiphon شبکه‌ی مقاوم Psiphon. «Psiphon + WARP» دو لایه است: کندتر اما در فیلترینگ سنگین پایدارتر.", "تنظیمات WARP و Psiphon" to Route.POW_SETTINGS),
+            GuideItem("Cloudflare WARP و Psiphon", "بدون نیاز به کانفیگ. WARP تونل WireGuard/MASQUE کلودفلر است و Psiphon شبکه‌ی مقاوم Psiphon. «Psiphon + WARP» دو لایه است: کندتر اما در فیلترینگ سنگین پایدارتر. «WARP داخل WARP» در تنظیمات WARP یک تونل WireGuard دوم را از داخل تونل اول می‌سازد: کندتر، ولی وقتی WARP ساده بسته است گاهی وصل می‌شود.", "تنظیمات WARP و Psiphon" to Route.POW_SETTINGS),
             GuideItem("Firefox VPN", "با حساب فایرفاکس خودتان وارد می‌شوید (هیچ حساب مشترکی در برنامه نیست). بعد از ورود، کشورهای موزیلا با پینگ واقعی در فهرست مکان‌ها می‌آیند.", "Firefox VPN" to Route.FIREFOX),
             GuideItem("Tor + WebTunnel", "مسیر چندلایه‌ی Tor از روی پل‌های WebTunnel. بیشترین ناشناسی را دارد ولی کندتر است؛ کشور خروجی را می‌شود انتخاب کرد.", "تنظیمات Tor" to Route.TOR_SETTINGS),
             GuideItem("Windscribe", "با حساب رایگان Windscribe خودتان (۱۰ گیگ در ماه) با نام کاربری و رمز داخل برنامه وارد شوید؛ مکان‌های رایگان خودکار اضافه می‌شوند. ضد سانسور ایران (Junk Packets) اختیاری است و پیش‌فرض خاموش.", "Windscribe" to Route.WIREGUARD),
+            GuideItem("Geph", "بدون ایمیل، رمز یا فایل: بار اول برنامه خودش یک حساب رایگان و ناشناس Geph می‌سازد (حدود یک دقیقه) و کد حساب را رمزگذاری‌شده روی گوشی نگه می‌دارد. اگر حساب Geph دارید، می‌توانید با کد حساب وارد شوید. حساب رایگان فقط کشورهای رایگان را دارد و سرعتش محدود است. «خودکار» کشوری را انتخاب می‌کند که پینگ اندازه‌گیری‌شده‌اش کمتر است؛ سایت‌های ایرانی (.ir) اگر «سایت‌های ایرانی مستقیم» روشن باشد از تونل رد نمی‌شوند.", "Geph" to Route.GEPH),
             GuideItem("Direct", "بدون سرور: فقط بسته‌ها طوری فرستاده می‌شوند که فیلتر (DPI) آن‌ها را نشناسد. IP شما عوض نمی‌شود.", "تنظیمات Direct" to Route.DIRECT_SETTINGS),
         ),
     ),

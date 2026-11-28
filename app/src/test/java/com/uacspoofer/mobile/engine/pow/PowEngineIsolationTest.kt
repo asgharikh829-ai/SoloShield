@@ -72,7 +72,8 @@ class PowEngineIsolationTest {
         // Engines 5 (Firefox VPN) and 6 (WireGuard) follow Direct before the cycle wraps.
         assertEquals(EngineMode.FOXY_FIREFOX, EngineMode.UAC_DIRECT.next())
         assertEquals(EngineMode.WIREGUARD, EngineMode.FOXY_FIREFOX.next())
-        assertEquals(EngineMode.XRAY_CF, EngineMode.WIREGUARD.next())
+        assertEquals(EngineMode.GEPH, EngineMode.WIREGUARD.next())
+        assertEquals(EngineMode.XRAY_CF, EngineMode.GEPH.next())
     }
 
     @Test

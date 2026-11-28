@@ -49,6 +49,7 @@ object SelectionActions {
                 EngineMode.UAC_DIRECT -> if (code.isNotEmpty()) VpnController.selectDirectExit(app, code)
                 // The store throws when its Keystore-backed file is unreadable; never crash a tap on that.
                 EngineMode.WIREGUARD -> runCatching { WgTunnelStore.get(app).select(target.profileId.takeIf { it.isNotEmpty() }) }
+                EngineMode.GEPH -> com.uacspoofer.mobile.engine.geph.GephStore.get(app).update { it.copy(countryCode = code, city = target.profileId) }
             }
         }
         LocationState.bumpProfiles()
@@ -76,7 +77,7 @@ object SelectionActions {
                     EngineMode.TOR_WEBTUNNEL -> VpnController.applyTorExit(app)
                     EngineMode.UAC_POW -> VpnController.applyPowExit(app)
                     EngineMode.UAC_DIRECT -> Unit // selectDirectExit already applied it live
-                    EngineMode.WIREGUARD -> restartWith(app, target.engine, connect)
+                    EngineMode.WIREGUARD, EngineMode.GEPH -> restartWith(app, target.engine, connect)
                 }
             } else {
                 restartWith(app, target.engine, connect)

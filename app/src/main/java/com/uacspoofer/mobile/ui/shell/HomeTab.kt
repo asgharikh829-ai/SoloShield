@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import com.uacspoofer.mobile.core.ConnectionState
 import com.uacspoofer.mobile.core.ConnectionStateStore
@@ -253,12 +254,17 @@ private fun StatusLine(state: ConnectionState, location: CurrentLocation) {
 private fun SessionClock() {
     val start by ConnectionStateStore.connectedSinceMs.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(start) {
-        // Disconnected: nothing to count, so no per-second recomposition at all.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(start, lifecycle) {
+        // Disconnected: nothing to count, so no per-second recomposition at all. In the
+        // background (or with the screen off) the clock does not tick either; it reads the
+        // real time again the moment the app is visible.
         if (start <= 0) return@LaunchedEffect
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1_000L - now % 1_000L)
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1_000L - now % 1_000L)
+            }
         }
     }
     SText(sessionClockText(start, now), size = 19.sp, weight = FontWeight.SemiBold, ltr = true)
@@ -274,6 +280,7 @@ private fun ConnectStep(location: CurrentLocation) {
     val foxy = FoxyStatusStore.status.collectAsStateWithLifecycle().value
     val direct = com.uacspoofer.mobile.engine.direct.DirectStatusStore.status.collectAsStateWithLifecycle().value
     val wg = com.uacspoofer.mobile.engine.wireguard.WgStatusStore.status.collectAsStateWithLifecycle().value
+    val geph = com.uacspoofer.mobile.engine.geph.GephStatusStore.status.collectAsStateWithLifecycle().value
     // Which step the engine is on right now, so the user sees it is still working.
     val (percent, step) = when {
         engine.isTor -> tor.bootstrapPercent to tor.detail
@@ -281,6 +288,7 @@ private fun ConnectStep(location: CurrentLocation) {
         engine.isFoxy -> 0 to foxy.detail
         engine.isDirect -> direct.progressPercent to direct.detail
         engine.isWireGuard -> 0 to wg.detail
+        engine.isGeph -> geph.progress to geph.detail
         else -> 0 to ""
     }
     var seconds by remember { androidx.compose.runtime.mutableIntStateOf(0) }

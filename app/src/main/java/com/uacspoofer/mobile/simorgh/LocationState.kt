@@ -110,9 +110,13 @@ object LocationState {
         runCatching {
             app.getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(listener)
         }
-        val engineSide = combine(engines.mode, tor.settings, pow.settings, direct.settings, foxy.settings) { mode, t, p, d, f ->
-            arrayOf<Any>(mode, t.exitCountryCode, p.exitCountryCode, d.wireGuardOverDirect, d.exitCountryCode, f.countryCode)
-        }
+        val geph = com.uacspoofer.mobile.engine.geph.GephStore.get(app)
+        val engineSide = combine(
+            combine(engines.mode, tor.settings, pow.settings, direct.settings, foxy.settings) { mode, t, p, d, f ->
+                arrayOf<Any>(mode, t.exitCountryCode, p.exitCountryCode, d.wireGuardOverDirect, d.exitCountryCode, f.countryCode)
+            },
+            geph.settings.map { it.countryCode }.distinctUntilChanged(),
+        ) { e, g -> e + g }
         val selectionFlow = combine(engineSide, revision, auto.settings.map { it.enabled }.distinctUntilChanged()) { e, _, autoOn ->
             val mode = e[0] as EngineMode
             val profile = if (mode.isXray) runCatching { profiles.selectedProfile() }.getOrNull() else null
@@ -121,6 +125,7 @@ object LocationState {
                 mode.isPow -> e[2] as String
                 mode.isDirect -> if (e[3] as Boolean) e[4] as String else ""
                 mode.isFoxy -> e[5] as String
+                mode.isGeph -> e[6] as String
                 else -> profile?.country?.countryCode.orEmpty()
             }.trim().uppercase(Locale.ROOT).takeIf { it.length == 2 }.orEmpty()
             Selection(
@@ -132,8 +137,11 @@ object LocationState {
                 countryless = mode.isDirect && !(e[3] as Boolean),
             )
         }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, Selection())
-        val reported = combine(FoxyStatusStore.status, PowStatusStore.status, DirectStatusStore.status) { f, p, d ->
-            Triple(f.countryCode, p.exitRegion, d.exitCountryCode)
+        val reported = combine(
+            FoxyStatusStore.status, PowStatusStore.status, DirectStatusStore.status,
+            com.uacspoofer.mobile.engine.geph.GephStatusStore.status,
+        ) { f, p, d, g ->
+            listOf(f.countryCode, p.exitRegion, d.exitCountryCode, if (g.phase == com.uacspoofer.mobile.engine.geph.GephPhase.CONNECTED) g.countryCode else "")
         }
         scope.launchCollect(selectionFlow) { mutableSelection.value = it }
         val currentFlow = combine(
@@ -145,9 +153,10 @@ object LocationState {
         ) { sel, conn, running, exit, rep ->
             val engine = if ((conn == ConnectionState.CONNECTED || conn == ConnectionState.CONNECTING) && running != null) running else sel.engine
             val engineCode = when {
-                engine.isFoxy -> rep.first
-                engine.isPow -> rep.second
-                engine.isDirect -> rep.third
+                engine.isFoxy -> rep[0]
+                engine.isPow -> rep[1]
+                engine.isDirect -> rep[2]
+                engine.isGeph -> rep[3]
                 else -> ""
             }.trim().uppercase(Locale.ROOT).takeIf { it.length == 2 }.orEmpty()
             CurrentLocation(conn, sel, running, exit, engineCode)

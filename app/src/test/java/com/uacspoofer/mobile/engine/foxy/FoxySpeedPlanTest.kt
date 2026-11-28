@@ -1,7 +1,5 @@
 package com.uacspoofer.mobile.engine.foxy
 
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -28,36 +26,17 @@ class FoxySpeedPlanTest {
         assertNull(FoxyPassCache.fresh("a@b", now))
     }
 
-    @Test fun rankStopsAfterThreeReachableEdges() = runBlocking {
-        val candidates = (1..10).map { ProxyCandidate("h$it.example", 443, "DE", "Germany") }
-        var probed = 0
-        val ranked = FoxyPing.rank(candidates, parallel = 1, enoughReachable = 3) { c ->
-            probed++
-            if (c.host == "h10.example") delay(60_000)
-            FoxyPingResult(c.host, c.port, "1.1.1.1", 10, 20)
-        }
-        assertEquals(3, ranked.count { it.second.reachable })
-        assertTrue(probed <= 4)
-    }
-
     private fun config(version: Int) = JSONObject(FoxyBoxConfig.build(
         candidate = ProxyCandidate("x.m1.fastly-masque.net", 2499, "DE", "Germany"),
         edgeAddress = null, version = version, proxyPass = "p", listenPort = 1080, paused = false, directDomains = emptyList(),
     ))
 
-    @Test fun http1HasNoStreamOptionsAndRejectsQuic() {
-        val c = config(1)
-        val out = c.getJSONArray("outbounds").getJSONObject(0)
-        assertTrue(!out.has("keep_alive_period") && !out.has("idle_timeout") && !out.has("stream_receive_window"))
-        assertTrue(c.getJSONObject("route").getJSONArray("rules").toString().contains("\"action\":\"reject\""))
-    }
-
-    @Test fun http3GetsQuicOptionsAndKeepsUdp() {
-        val c = config(3)
-        val out = c.getJSONArray("outbounds").getJSONObject(0)
-        assertEquals("10s", out.getString("keep_alive_period"))
-        assertTrue(out.has("idle_timeout"))
-        assertTrue(!c.getJSONObject("route").getJSONArray("rules").toString().contains("reject"))
-        assertTrue(config(2).getJSONObject("route").getJSONArray("rules").toString().contains("reject"))
+    @Test fun noRejectRuleAndNoHttp3StreamOptions() {
+        for (v in listOf(1, 2, 3)) {
+            val c = config(v)
+            assertTrue(!c.getJSONObject("route").getJSONArray("rules").toString().contains("reject"))
+        }
+        val h3 = config(3).getJSONArray("outbounds").getJSONObject(0)
+        assertTrue(!h3.has("keep_alive_period") && !h3.has("stream_receive_window"))
     }
 }

@@ -42,71 +42,32 @@ enum class EngineChoice(
             else -> entries.firstOrNull { it.mode == mode } ?: XRAY
         }
 
-        /** Switch key of a row (same row = same key, for duplicate-tap detection). */
-        fun keyOf(choice: EngineChoice): String = "engine:${choice.name}"
-
-        /** The row connected or connecting right now, or null when nothing runs. */
-        fun liveChoice(context: Context): EngineChoice? {
-            val app = context.applicationContext
-            val state = com.uacspoofer.mobile.core.ConnectionStateStore.state.value
-            if (state != com.uacspoofer.mobile.core.ConnectionState.CONNECTED &&
-                state != com.uacspoofer.mobile.core.ConnectionState.CONNECTING
-            ) return null
-            return current(
-                AutoEngineStore.get(app).snapshot().enabled,
-                EngineModeStore.get(app).snapshot(),
-                PowEngineStore.get(app).snapshot().exitMode,
-            )
-        }
-
-        /**
-         * Applies a row. While nothing runs it only selects the engine. While an engine runs
-         * or is starting, it is a switch: Auto is cancelled, the running engine is stopped and
-         * fully torn down, then the new one is selected and connected ([EngineSwitcher]).
-         * The same row tapped again, or twice in a row, does nothing. Always true now; kept
-         * Boolean for the callers that showed "disconnect first".
-         */
+        /** Applies a row. Returns false when the engine cannot change while connected. */
         fun apply(context: Context, choice: EngineChoice): Boolean {
             val app = context.applicationContext
-            val state = com.uacspoofer.mobile.core.ConnectionStateStore.state.value
-            val idle = state == com.uacspoofer.mobile.core.ConnectionState.DISCONNECTED ||
-                state == com.uacspoofer.mobile.core.ConnectionState.ERROR
-            // Auto between two attempts and a switch between stop and start both show the
-            // service as down for a moment; the user is still connecting there.
-            val connecting = !idle || EngineSwitcher.busy() || com.uacspoofer.mobile.simorgh.auto.AutoConnector.running()
-            if (!connecting) {
-                select(app, choice)
-                return true
-            }
-            EngineSwitcher.switch(
-                app,
-                key = keyOf(choice),
-                liveKey = { liveChoice(app)?.let(::keyOf) },
-                apply = { select(app, choice) },
-                connect = { EngineSwitcher.startConnect(app, bypassAuto = choice != AUTO) },
-            )
-            return true
-        }
-
-        /** Writes the stores for [choice]. Only called while no engine runs. */
-        internal fun select(app: Context, choice: EngineChoice) {
             val auto = AutoEngineStore.get(app)
             if (choice == AUTO) {
                 auto.update { it.copy(enabled = true) }
-                return
+                return true
             }
-            val mode = choice.mode ?: return
+            val mode = choice.mode ?: return false
             val pow = PowEngineStore.get(app)
-            val engines = EngineModeStore.get(app)
-            if (engines.setMode(mode) == EngineModeChangeResult.BLOCKED_WHILE_ACTIVE) {
-                // Only reachable when a stop timed out; the switch already waited for teardown.
-                engines.setModeForAuto(mode)
-            }
+            // WARP, Psiphon and Psiphon + WARP share one engine mode, so setMode() alone lets a
+            // switch between them through while connected: the row changed but the running
+            // session kept the old exit. Block it like any other engine change.
+            val exitChange = choice.powExit != null && mode == EngineModeStore.get(app).snapshot() &&
+                pow.snapshot().exitMode != choice.powExit
+            if (exitChange && !com.uacspoofer.mobile.engine.canChangeEngineMode(
+                    com.uacspoofer.mobile.core.ConnectionStateStore.state.value,
+                )
+            ) return false
+            if (EngineModeStore.get(app).setMode(mode) == EngineModeChangeResult.BLOCKED_WHILE_ACTIVE) return false
             choice.powExit?.let { exit ->
                 val now = pow.snapshot()
                 if (now.exitMode != exit) pow.save(now.copy(exitMode = exit))
             }
             if (auto.snapshot().enabled) auto.update { it.copy(enabled = false) }
+            return true
         }
     }
 }

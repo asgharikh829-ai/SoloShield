@@ -114,17 +114,6 @@ class PowWatchdogTest {
             processMisses = 0,
             stallStrikes = 1,
         )
-        assertTrue(second is PowWatchdog.Verdict.Strike)
-
-        val third = PowWatchdog.judge(
-            processesAlive = true,
-            txBytes = 120L,
-            rxBytes = 20L,
-            previousTx = 80L,
-            previousRx = 20L,
-            processMisses = 0,
-            stallStrikes = 2,
-        )
-        assertTrue(third is PowWatchdog.Verdict.Dead)
+        assertTrue(second is PowWatchdog.Verdict.Dead)
     }
 }

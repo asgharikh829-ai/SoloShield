@@ -19,8 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -53,26 +51,6 @@ data class FoxyPingResult(
 
     /** One network round trip to the edge, the number shown as "ping". */
     val pingMs: Int? get() = tcpMs ?: udpMs
-}
-
-/**
- * Closes the sockets of a blocking probe the moment its coroutine is cancelled, so a timeout
- * or a cancelled ping list really stops the probe instead of waiting for socket timeouts.
- */
-@OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
-internal class SocketGuard(job: kotlinx.coroutines.Job?) : AutoCloseable {
-    private val open = java.util.concurrent.ConcurrentLinkedQueue<java.io.Closeable>()
-    private val handle = job?.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-        if (cause != null) open.forEach { runCatching { it.close() } }
-    }
-
-    fun <T : java.io.Closeable> track(c: T): T { open += c; return c }
-
-    override fun close() { handle?.dispose() }
-
-    companion object {
-        suspend fun current(): SocketGuard = SocketGuard(kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job])
-    }
 }
 
 object FoxyPing {
@@ -170,15 +148,11 @@ object FoxyPing {
     suspend fun measure(host: String, port: Int): FoxyPingResult = withContext(Dispatchers.IO) {
         val address = resolve(host)
             ?: return@withContext FoxyPingResult(host, port, null, null, null, "dns")
-        SocketGuard.current().use { guard -> measureAt(host, port, address, guard) }
-    }
-
-    private fun measureAt(host: String, port: Int, address: InetAddress, guard: SocketGuard): FoxyPingResult {
         var socket: Socket? = null
         var tls: SSLSocket? = null
         var tcp: Int? = null
         try {
-            val raw = guard.track(Socket(Proxy.NO_PROXY))
+            val raw = Socket(Proxy.NO_PROXY)
             socket = raw
             raw.tcpNoDelay = true
             val start = System.nanoTime()
@@ -194,7 +168,7 @@ object FoxyPing {
                 ssl.sslParameters = params
             }
             ssl.startHandshake()
-            return FoxyPingResult(host, port, address.hostAddress, tcp, elapsedMs(start))
+            FoxyPingResult(host, port, address.hostAddress, tcp, elapsedMs(start))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -204,8 +178,8 @@ object FoxyPing {
                 else -> "tcp"
             }
             // TCP itself failed: HTTP/3 (QUIC over UDP) may still reach the edge.
-            val udp = if (tcp == null) quicRttMs(address, port, guard = guard) else null
-            return FoxyPingResult(host, port, address.hostAddress, tcp, null, reason, udpMs = udp)
+            val udp = if (tcp == null) quicRttMs(address, port) else null
+            FoxyPingResult(host, port, address.hostAddress, tcp, null, reason, udpMs = udp)
         } finally {
             runCatching { tls?.close() }
             runCatching { socket?.close() }
@@ -217,12 +191,12 @@ object FoxyPing {
      * makes any QUIC server answer with a Version Negotiation packet (RFC 9000 §6), without
      * a handshake or keys. Padded to 1200 bytes as RFC 9000 §14.1 requires.
      */
-    internal fun quicRttMs(address: InetAddress, port: Int, timeoutMs: Int = QUIC_TIMEOUT_MS, guard: SocketGuard? = null): Int? {
+    internal fun quicRttMs(address: InetAddress, port: Int, timeoutMs: Int = QUIC_TIMEOUT_MS): Int? {
         val dcid = Random.nextBytes(8)
         val scid = Random.nextBytes(8)
         val probe = quicVersionProbe(dcid, scid)
         return runCatching {
-            DatagramSocket().also { guard?.track(it) }.use { socket ->
+            DatagramSocket().use { socket ->
                 socket.soTimeout = timeoutMs
                 val reply = ByteArray(1_500)
                 val start = System.nanoTime()
@@ -265,44 +239,19 @@ object FoxyPing {
         { it.pingMs ?: Int.MAX_VALUE },
     )
 
-    /**
-     * Measures candidates in parallel (bounded) and returns them best first ([BEST_FIRST]).
-     * Stops as soon as [enoughReachable] edges completed TLS: the rest are cancelled (their
-     * sockets closed) and left out of the result.
-     */
-    suspend fun rank(
-        candidates: List<ProxyCandidate>,
-        parallel: Int = 8,
-        enoughReachable: Int = Int.MAX_VALUE,
-        probeTimeoutMs: Long = 6_000L,
-        probe: suspend (ProxyCandidate) -> FoxyPingResult = { measure(it.host, it.port) },
-    ): List<Pair<ProxyCandidate, FoxyPingResult>> = coroutineScope {
-        val gate = Semaphore(parallel.coerceIn(1, 16))
-        val results = java.util.concurrent.ConcurrentLinkedQueue<Pair<ProxyCandidate, FoxyPingResult>>()
-        val reachable = java.util.concurrent.atomic.AtomicInteger(0)
-        val enough = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val jobs = candidates.map { candidate ->
-            launch {
-                gate.withPermit {
-                    if (reachable.get() >= enoughReachable) return@withPermit
-                    val result = try {
-                        withTimeoutOrNull(probeTimeoutMs) { probe(candidate) }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Throwable) {
-                        null
-                    } ?: FoxyPingResult(candidate.host, candidate.port, null, null, null, "timeout")
-                    results += candidate to result
-                    if (result.reachable && reachable.incrementAndGet() >= enoughReachable) enough.complete(Unit)
+    /** Measures candidates in parallel (bounded) and returns them best first ([BEST_FIRST]). */
+    suspend fun rank(candidates: List<ProxyCandidate>, parallel: Int = 8): List<Pair<ProxyCandidate, FoxyPingResult>> =
+        coroutineScope {
+            val gate = Semaphore(parallel.coerceIn(1, 16))
+            candidates.map { candidate ->
+                async {
+                    gate.withPermit {
+                        candidate to (withTimeoutOrNull(9_000L) { measure(candidate.host, candidate.port) }
+                            ?: FoxyPingResult(candidate.host, candidate.port, null, null, null, "timeout"))
+                    }
                 }
-            }
+            }.awaitAll().sortedWith(compareBy(BEST_FIRST) { it.second })
         }
-        val all = launch { jobs.joinAll(); enough.complete(Unit) }
-        enough.await()
-        jobs.forEach { it.cancel() }
-        all.cancel()
-        results.toList().sortedWith(compareBy(BEST_FIRST) { it.second })
-    }
 
     private fun elapsedMs(start: Long): Int =
         ((System.nanoTime() - start) / 1_000_000L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()

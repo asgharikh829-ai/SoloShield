@@ -25,7 +25,7 @@ enum class FoxyFallback(val id: String) {
     NONE("none");
 
     companion object {
-        fun from(raw: String?) = entries.firstOrNull { it.id == raw } ?: NONE
+        fun from(raw: String?) = entries.firstOrNull { it.id == raw } ?: PARVAZ
     }
 }
 
@@ -33,7 +33,7 @@ data class FoxyEngineSettings(
     /** Mozilla country code, or "" for the fastest measured server. */
     val countryCode: String = "",
     val protocol: FoxyProtocol = FoxyProtocol.AUTO,
-    val fallback: FoxyFallback = FoxyFallback.NONE,
+    val fallback: FoxyFallback = FoxyFallback.PARVAZ,
     /** Local SOCKS/HTTP port of the sing-box process in tunnel mode. */
     val socksPort: Int = DEFAULT_SOCKS_PORT,
     /** Last HTTP version that passed the throughput check; tried first next time. */

@@ -198,7 +198,6 @@ internal class WireGuardConnectionCoordinator(private val service: VpnService) {
                 directDomains = runCatching { DirectDomainWhitelist.snapshotOrEmpty() }.getOrDefault(emptyList()),
                 paused = s.paused,
                 shadowsocks = s.shadowsocks,
-                junk = if (s.tunnel.source == WgSource.WINDSCRIBE) WsSettingsStore.get(app).junk else null,
             ),
         )
         core.start(config, s.port)

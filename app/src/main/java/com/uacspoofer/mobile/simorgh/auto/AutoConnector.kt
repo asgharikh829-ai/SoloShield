@@ -181,46 +181,21 @@ object AutoConnector {
     fun cancel() {
         job?.cancel()
         job = null
-        bypassOnce = false
-        attemptDeadlineMs = 0L
         mutable.value = AutoProgress()
     }
 
-    /**
-     * [cancel], then wait until the loop has really left (its finally ran), so it cannot call
-     * setModeForAuto or start the next attempt after a manual engine pick took over.
-     */
-    suspend fun cancelAndJoin() {
-        val running = job
-        cancel()
-        runCatching { withTimeoutOrNull(3_000L) { running?.join() } }
-    }
-
-    /**
-     * Stops the failed attempt and waits until it is fully gone: state settled and every
-     * teardown released (EngineTeardownGate), so the next engine never starts beside it.
-     * The old version forced DISCONNECTED after 12 s and started the next engine while the
-     * previous one was still shutting down.
-     */
     private suspend fun stopAndWait(context: Context) {
         val state = ConnectionStateStore.state.value
         if (state == ConnectionState.CONNECTING || state == ConnectionState.CONNECTED) {
             ConnectionStateStore.tryBeginDisconnect()
         }
         runCatching { VpnController.stop(context) }
-        val done = withTimeoutOrNull(STOP_SETTLE_MS) {
+        val done = withTimeoutOrNull(12_000L) {
             ConnectionStateStore.state.first { it == ConnectionState.DISCONNECTED || it == ConnectionState.ERROR }
         }
-        val drained = com.uacspoofer.mobile.vpn.EngineTeardownGate.awaitIdle(STOP_SETTLE_MS)
-        if (done == null) {
-            log("Auto: previous attempt did not report stopped in ${STOP_SETTLE_MS / 1000}s")
-            ConnectionStateStore.markDisconnected()
-        }
-        if (!drained) log("Auto: previous engine teardown still running after ${STOP_SETTLE_MS / 1000}s")
-        delay(250L)
+        if (done == null) ConnectionStateStore.markDisconnected()
+        delay(600L)
     }
-
-    private const val STOP_SETTLE_MS = 15_000L
 
     private fun log(message: String) {
         runCatching { AppLogRepository.info(LogSource.SERVICE, message) }

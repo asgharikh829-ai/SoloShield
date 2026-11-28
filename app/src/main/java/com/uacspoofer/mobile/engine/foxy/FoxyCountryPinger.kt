@@ -48,7 +48,7 @@ object FoxyCountryPinger {
     const val PARALLEL = 12
     const val CACHE_TTL_MS = 10 * 60_000L
     /** One edge probe (DNS + TCP + TLS, QUIC fallback) never holds a row longer than this. */
-    private const val PER_PROBE_TIMEOUT_MS = 5_000L
+    private const val PER_PROBE_TIMEOUT_MS = 9_000L
 
     private data class CacheEntry(val results: Map<String, FoxyCountryResult>)
 

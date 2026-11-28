@@ -19,15 +19,8 @@ internal object PowWatchdog {
         !screenOn && activeStreams <= 0 -> INTERVAL_SCREEN_OFF_MS
         else -> INTERVAL_MS
     }
-    /** Grace after connect: Psiphon keeps establishing extra tunnels for a while. */
-    const val SETTLE_MS = 30_000L
+    const val SETTLE_MS = 8_000L
     const val STRIKES_BEFORE_RECONNECT = 2
-    /**
-     * Uplink without downlink is also what an idle phone's keepalives look like on a lossy
-     * mobile line: three 30 s windows in a row, then the coordinator still confirms with a
-     * real request before it gives the path up.
-     */
-    const val STALL_STRIKES_BEFORE_RECONNECT = 3
 
     sealed class Verdict {
         data object Healthy : Verdict()
@@ -60,7 +53,7 @@ internal object PowWatchdog {
         if (!upstreamMoved) return Verdict.Healthy
         val next = stallStrikes + 1
         val reason = "the tunnel accepted traffic but answered nothing"
-        return if (next < STALL_STRIKES_BEFORE_RECONNECT) {
+        return if (next < STRIKES_BEFORE_RECONNECT) {
             Verdict.Strike(next, reason)
         } else {
             Verdict.Dead(reason)

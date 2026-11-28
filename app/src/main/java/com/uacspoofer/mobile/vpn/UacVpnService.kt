@@ -109,7 +109,11 @@ import kotlin.coroutines.coroutineContext
 
 class UacVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lifecycleMutex = Mutex()
+    /**
+     * Replaced (never shared) when a forced teardown left a stuck disconnect holding it: the
+     * stuck job still unlocks the instance it locked, and new connects do not wait on it forever.
+     */
+    @Volatile private var lifecycleMutex = Mutex()
     private val generation = AtomicLong(0L)
     private val runtimeHealthSuccesses = AtomicLong(0L)
     private val batterySettings by lazy { BatterySettingsStore.get(this) }
@@ -152,12 +156,6 @@ class UacVpnService : VpnService() {
     @Volatile private var disconnectInFlight = false
     @Volatile private var reconnectAfterDisconnect = false
     @Volatile private var closeTasksAfterDisconnect = false
-    /** Newest onStartCommand id: stopSelfResult(it) never stops a service a newer start just reused. */
-    @Volatile private var lastStartId = 0
-    /** Engine the user selected when this session started (activeEngine changes on fallback). */
-    @Volatile private var sessionEngine: EngineMode? = null
-    /** Held from a disconnect request until its teardown really finished (see EngineTeardownGate). */
-    @Volatile private var teardownTicket: EngineTeardownGate.Ticket? = null
     private val finishedStopToken = AtomicLong(-1L)
     private val aiRouteController by lazy { com.uacspoofer.mobile.ai.AiRouteController(this) }
 
@@ -261,7 +259,6 @@ class UacVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        lastStartId = startId
         when (intent?.action) {
             ACTION_PAUSE_TOGGLE -> requestPauseToggle()
             ACTION_DISCONNECT -> requestDisconnect()
@@ -311,12 +308,6 @@ class UacVpnService : VpnService() {
     override fun onDestroy() {
         AppLogRepository.info(LogSource.SERVICE, "Connection service stopping")
         ConnectRescueStore.hide()
-        // Did this instance still own a session? After a normal disconnect it does not, and the
-        // global state may already belong to the next connect (Auto's next attempt, an engine
-        // switch): marking DISCONNECTED or stopping the process-wide cores again from here used
-        // to kill that new session while it was starting.
-        val ownsSession = resourcesActive || connectJob?.isActive == true || disconnectInFlight ||
-            killSwitchFd != null
         generation.incrementAndGet()
         connectJob?.cancel()
         healthJob?.cancel()
@@ -330,23 +321,14 @@ class UacVpnService : VpnService() {
         runCatching { unregisterReceiver(screenOnReceiver) }
         stopNotificationTraffic()
         serviceScope.cancel()
-        if (ownsSession && ConnectionStateStore.state.value != ConnectionState.ERROR) {
+        if (ConnectionStateStore.state.value != ConnectionState.ERROR) {
             ConnectionStateStore.markDisconnected()
         }
-        teardownTicket?.end()
-        teardownTicket = null
-        if (ownsSession) {
-            // The next connect waits on this ticket, so it never starts beside this cleanup.
-            val ticket = EngineTeardownGate.begin("service destroyed")
-            Thread({
-                try {
-                    runBlocking { runCatching { cleanupRoute() } }
-                } finally {
-                    ticket.end()
-                }
-            }, "uac-vpn-teardown").start()
-        }
-        com.uacspoofer.mobile.simorgh.ActiveEngineStore.publish(null)
+        Thread({
+            runBlocking {
+                runCatching { cleanupRoute() }
+            }
+        }, "uac-vpn-teardown").start()
         interruptedRouteProbeId?.let {
             RouteMtuProbeCoordinator.unregisterCancellation(it)
             RouteMtuProbeCoordinator.fail(it, CancellationException("VPN service stopped"))
@@ -581,21 +563,6 @@ class UacVpnService : VpnService() {
             AppLogRepository.info(LogSource.SERVICE, "Connect queued until the current disconnect finishes")
             return
         }
-        if ((resourcesActive || connectJob?.isActive == true) && sessionEngine != null &&
-            engineModeStore.snapshot() != sessionEngine
-        ) {
-            // Another engine was selected while this one is up or still starting (Auto's next
-            // attempt after a stop that timed out, a switch from another surface). Dropping the
-            // request left the old engine running and the new one never started; starting both
-            // ran two engines. Stop this one fully, then run the queued connect.
-            AppLogRepository.info(
-                LogSource.SERVICE,
-                "Engine changed ${sessionEngine?.id} -> ${engineModeStore.snapshot().id} while active; stopping first",
-            )
-            requestDisconnect(userInitiated = false)
-            reconnectAfterDisconnect = true
-            return
-        }
         if (resourcesActive || connectJob?.isActive == true) {
             // Already up (or coming up). If the UI went ERROR -> CONNECTING meanwhile, re-publish
             // the real state instead of dropping the request and leaving the button spinning.
@@ -607,7 +574,6 @@ class UacVpnService : VpnService() {
         val settings = advancedSettingsStore.snapshot()
         activeConnectionMode = settings.connectionMode
         activeEngine = engineModeStore.snapshot()
-        sessionEngine = activeEngine
         sessionTunBackend = TunBackendStore(this).selected()
         if (!isProxyMode() && !activeEngine.isDirect) {
             AppLogRepository.info(LogSource.TUN, "[TUN] Selected backend: ${sessionTunBackend.label}")
@@ -638,11 +604,7 @@ class UacVpnService : VpnService() {
         val token = generation.incrementAndGet()
         val job = serviceScope.launch {
             try {
-                // Never start an engine while the previous one (this instance's or a destroyed
-                // instance's) is still releasing its tun, processes and ports.
-                if (!EngineTeardownGate.awaitIdle(TEARDOWN_WAIT_MS)) {
-                    AppLogRepository.warning(LogSource.SERVICE, "Previous engine teardown still running after ${TEARDOWN_WAIT_MS / 1000}s; starting anyway")
-                }
+                awaitStuckTeardown()
                 if (token != generation.get()) return@launch
                 lifecycleMutex.withLock {
                     when {
@@ -866,12 +828,29 @@ class UacVpnService : VpnService() {
         }
     }
 
-    private fun requestDisconnect(closeAppTasks: Boolean = false, userInitiated: Boolean = true) {
+    /**
+     * A disconnect that hit the hard timeout can still hold [lifecycleMutex] inside a blocked
+     * native stop. Wait a bounded time for it, then continue on a fresh lock so the connect is
+     * not silently queued behind it forever (the old release showed "Connection requested"
+     * and then nothing).
+     */
+    private suspend fun awaitStuckTeardown() {
+        val held = lifecycleMutex
+        if (!held.isLocked) return
+        AppLogRepository.info(LogSource.SERVICE, "Waiting for the previous engine to finish stopping")
+        val freed = kotlinx.coroutines.withTimeoutOrNull(STUCK_TEARDOWN_WAIT_MS) { held.withLock { } } != null
+        if (!freed && lifecycleMutex === held) {
+            AppLogRepository.warning(LogSource.SERVICE, "Previous engine still stopping after ${STUCK_TEARDOWN_WAIT_MS / 1000}s; starting anyway")
+            lifecycleMutex = Mutex()
+        }
+    }
+
+    private fun requestDisconnect(closeAppTasks: Boolean = false) {
         VpnPauseStore.clear()
         PowSocksConnectOnly.setTrafficPaused(false)
         DomesticSocksSplit.setTrafficPaused(false)
-        AppLogRepository.info(LogSource.SERVICE, if (userInitiated) "Disconnect requested" else "Stopping the running engine for a switch")
-        if (userInitiated) NetworkGuardStore.markUserStopped()
+        AppLogRepository.info(LogSource.SERVICE, "Disconnect requested")
+        NetworkGuardStore.markUserStopped()
         autoReconnectJob?.cancel()
         ConnectRescueStore.hide()
         reconnectAfterDisconnect = false
@@ -888,7 +867,6 @@ class UacVpnService : VpnService() {
         ConnectionStateStore.tryBeginDisconnect()
         val stopToken = generation.incrementAndGet()
         disconnectInFlight = true
-        if (teardownTicket?.isOpen != true) teardownTicket = EngineTeardownGate.begin("disconnect")
         // Tell the PoW engine right away so a blocking native step (key race, certificate
         // renewal, address scan, MASQUE dial) aborts before we start joining jobs.
         if (activeEngine.isPow) runCatching { powCoordinator.signalStop() }
@@ -967,16 +945,11 @@ class UacVpnService : VpnService() {
     private fun finishDisconnect(stopToken: Long, forced: Boolean) {
         if (finishedStopToken.getAndSet(stopToken) == stopToken) return
         disconnectInFlight = false
-        // Release the barrier before a queued connect runs (it waits on it).
-        teardownTicket?.end()
-        teardownTicket = null
         if (generation.get() != stopToken) {
             // A newer connect/reconnect took over; it owns the state now.
             return
         }
         resourcesActive = false
-        sessionEngine = null
-        com.uacspoofer.mobile.simorgh.ActiveEngineStore.publish(null)
         ConnectionStateStore.markDisconnected()
         TrafficStatsStore.reset()
         if (forced) {
@@ -994,9 +967,7 @@ class UacVpnService : VpnService() {
             closeTasksAfterDisconnect = false
             runCatching { finishAppTasks() }
         }
-        // stopSelf() also stopped a start that arrived in the same instant (Auto's next attempt
-        // or a switch connects ~0.3 s after DISCONNECTED): that connect was then destroyed.
-        stopSelfResult(lastStartId)
+        stopSelf()
     }
 
     private fun finishAppTasks() {
@@ -1733,9 +1704,7 @@ class UacVpnService : VpnService() {
             AppLogRepository.warning(LogSource.SERVICE, "[FOXY] connect failed: ${error.message.orEmpty()}", error)
             // Auto walks its own engine list: falling back to another engine inside the
             // Firefox VPN attempt would report that engine as Firefox VPN and eat the budget.
-            // A country the user picked is never swapped for another engine's exit.
-            val pickedCountry = FoxyEngineStore.get(this).snapshot().countryCode.isNotBlank()
-            if (error is FoxyNotSignedInException || fallback == FoxyFallback.NONE || pickedCountry ||
+            if (error is FoxyNotSignedInException || fallback == FoxyFallback.NONE ||
                 com.uacspoofer.mobile.simorgh.auto.AutoConnector.running()
             ) throw error
             coroutineContext.ensureActive()
@@ -1884,16 +1853,11 @@ class UacVpnService : VpnService() {
 
     /** Rubah country changed while connected: reconnect through the normal recovery path. */
     private fun requestApplyFoxyCountry() {
-        if (!engineModeStore.snapshot().isFoxy) return
-        val connecting = connectJob?.isActive == true && !resourcesActive
-        if (!connecting && (!activeEngine.isFoxy || !resourcesActive)) return
-        val state = ConnectionStateStore.state.value
-        if (state != ConnectionState.CONNECTED && state != ConnectionState.CONNECTING) return
+        if (!activeEngine.isFoxy || !resourcesActive) return
+        if (ConnectionStateStore.state.value != ConnectionState.CONNECTED) return
         val country = FoxyEngineStore.get(this).snapshot().countryCode.ifBlank { "fastest" }
         AppLogRepository.info(LogSource.SERVICE, "[FOXY] reconnecting for country=$country")
-        // A country picked while Firefox VPN is still connecting used to be ignored: the connect
-        // in flight finished on the old country. Replace that connect instead.
-        scheduleRuntimeRecovery(generation.get(), "Firefox VPN country changed", penalizeCandidate = false, replacePendingConnect = connecting)
+        scheduleRuntimeRecovery(generation.get(), "Firefox VPN country changed", penalizeCandidate = false)
     }
 
     private fun requestApplyPowExit() {
@@ -2099,7 +2063,7 @@ class UacVpnService : VpnService() {
     private fun activeStats(): TunStats = when {
         isProxyMode() -> TunStats.ZERO
         activeEngine.isTor -> torCoordinator.tunStats()
-        activeEngine.isPow -> powCoordinator.userTrafficStats()
+        activeEngine.isPow -> powCoordinator.tunStats()
         activeEngine.isDirect -> directCoordinator.tunStats()
         activeEngine.isFoxy -> foxyCoordinator.tunStats()
         activeEngine.isWireGuard -> wgCoordinator.tunStats()
@@ -2430,15 +2394,11 @@ class UacVpnService : VpnService() {
                     }
                     nextDelayMs = FOXY_WATCHDOG_INTERVAL_MS
                     if (VpnPauseStore.isPaused() || !isScreenInteractive()) continue
-                    // Data coming back through the tunnel is proof enough; no probe needed.
-                    val wgStats = activeStats()
-                    if (wgStats.hasDownlinkGrowthSince(previousStats)) { previousStats = wgStats; wgHealthFailures = 0; continue }
-                    previousStats = wgStats
                     val ok = runCatching { wgCoordinator.healthy() }.getOrDefault(false)
                     if (token != generation.get() || !resourcesActive) return@launch
                     wgHealthFailures = if (ok) 0 else wgHealthFailures + 1
-                    if (wgHealthFailures >= WATCHDOG_FAILURES_BEFORE_RECONNECT) {
-                        AppLogRepository.warning(LogSource.SERVICE, "[WG] $wgHealthFailures failed checks through the tunnel; reconnecting the same server")
+                    if (wgHealthFailures >= 3) {
+                        AppLogRepository.warning(LogSource.SERVICE, "[WG] 3 failed checks through the tunnel; reconnecting")
                         scheduleRuntimeRecovery(token, "WireGuard watchdog failed", penalizeCandidate = false)
                         return@launch
                     }
@@ -2453,14 +2413,11 @@ class UacVpnService : VpnService() {
                     }
                     nextDelayMs = FOXY_WATCHDOG_INTERVAL_MS
                     if (VpnPauseStore.isPaused() || !isScreenInteractive()) continue
-                    val foxyStats = activeStats()
-                    if (foxyStats.hasDownlinkGrowthSince(previousStats)) { previousStats = foxyStats; foxyHealthFailures = 0; continue }
-                    previousStats = foxyStats
                     val ok = runCatching { foxyCoordinator.healthy() }.getOrDefault(false)
                     if (token != generation.get() || !resourcesActive) return@launch
                     foxyHealthFailures = if (ok) 0 else foxyHealthFailures + 1
-                    if (foxyHealthFailures >= WATCHDOG_FAILURES_BEFORE_RECONNECT) {
-                        AppLogRepository.warning(LogSource.SERVICE, "[FOXY] $foxyHealthFailures failed checks through Mozilla's edge; reconnecting the same server")
+                    if (foxyHealthFailures >= 3) {
+                        AppLogRepository.warning(LogSource.SERVICE, "[FOXY] 3 failed checks through Mozilla's edge; reconnecting")
                         scheduleRuntimeRecovery(token, "Firefox VPN watchdog failed", penalizeCandidate = false)
                         return@launch
                     }
@@ -2729,8 +2686,7 @@ class UacVpnService : VpnService() {
         } else {
             runCatching { updateFailureNotification() }
             stopForeground(STOP_FOREGROUND_REMOVE)
-            sessionEngine = null
-            stopSelfResult(lastStartId)
+            stopSelf()
         }
     }
 
@@ -3134,8 +3090,7 @@ class UacVpnService : VpnService() {
 
     companion object {
         private const val DISCONNECT_HARD_TIMEOUT_MS = 5_000L
-        /** Longest a connect waits for the previous engine's teardown before it starts anyway. */
-        private const val TEARDOWN_WAIT_MS = 12_000L
+        private const val STUCK_TEARDOWN_WAIT_MS = 8_000L
         const val ACTION_CONNECT = "com.uacspoofer.mobile.CONNECT"
         const val ACTION_DISCONNECT = "com.uacspoofer.mobile.DISCONNECT"
         const val ACTION_PAUSE_TOGGLE = "com.uacspoofer.mobile.PAUSE_TOGGLE"
@@ -3171,10 +3126,7 @@ class UacVpnService : VpnService() {
         private const val ADAPTIVE_PROBE_WARMUP_MS = 800L
         private const val TOR_WATCHDOG_INTERVAL_MS = 60_000L
         private const val FOXY_WATCHDOG_INTERVAL_MS = 60_000L
-        /** Grace after connect before the first health check (first page loads, extra tunnels). */
-        private const val POST_CONNECT_HEALTH_DELAY_MS = 30_000L
-        /** Consecutive failed watchdog checks before a Firefox VPN / WireGuard tunnel is rebuilt. */
-        private const val WATCHDOG_FAILURES_BEFORE_RECONNECT = 4
+        private const val POST_CONNECT_HEALTH_DELAY_MS = 8_000L
         private const val PREWARM_MIN_GAP_MS = 60_000L
         private const val PREWARM_TIMEOUT_MS = 4_000
         private const val NETWORK_WATCH_INTERVAL_MS = 3_000L

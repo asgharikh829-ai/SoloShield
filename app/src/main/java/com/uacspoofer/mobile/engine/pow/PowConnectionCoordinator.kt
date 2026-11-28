@@ -192,13 +192,6 @@ class PowConnectionCoordinator(
         stats.txBytes + stats.rxBytes
     }.getOrDefault(0L)
 
-    /**
-     * Traffic for the usage counters: in VPN mode only the tunnel's own counters, never the
-     * Psiphon wire-byte fallback below, which counts encrypted upstream bytes and would make
-     * the totals jump between two different sources.
-     */
-    fun userTrafficStats(): TunStats = if (proxyMode) TunStats.ZERO else PowTun2Socks.stats()
-
     fun tunStats(): TunStats {
         if (!proxyMode) {
             val tun = PowTun2Socks.stats()
@@ -1225,13 +1218,11 @@ class PowConnectionCoordinator(
         val ladder = activeLadder()
         val strategy = ladder.getOrElse(ladderIndex) { ladder.first() }
         val bias = regionPhase && regionPhaseBias
-        // A country the user picked is kept on every strategy and every restart; only an
-        // automatic exit may land anywhere.
-        val preferred = PsiphonRegionPolicy.preferred(
-            chosen = PowRegions.egressRegion(currentSettings.exitCountryCode),
-            bias = bias,
-            biasRegion = PowRegions.egressRegion(regionPhaseTried),
-        )
+        val preferred = when {
+            bias -> PowRegions.egressRegion(regionPhaseTried)
+            regionPhase || keepExit -> PowRegions.egressRegion(currentSettings.exitCountryCode)
+            else -> null
+        }
         val configJson = PowPsiphonProtocols.buildConfig(
             socksPort = socks,
             dataDirectory = innerDataDirectory(),
@@ -1300,18 +1291,13 @@ class PowConnectionCoordinator(
             regionPhase = false
             val nearby = regionPhaseBias
             regionPhaseBias = false
-            if (PsiphonRegionPolicy.dropRegionOnEscalate(nearby, PowRegions.egressRegion(currentSettings.exitCountryCode))) {
-                AppLogRepository.info(
-                    LogSource.POW,
-                    "Nearby country ${PowRegions.name(regionPhaseTried)} did not connect — trying all countries",
-                )
-                restartPsiphonController()
-                return
-            }
             AppLogRepository.info(
                 LogSource.POW,
-                "Chosen country ${PowRegions.name(regionPhaseTried)} not up yet — next strategy, same country",
+                (if (nearby) "Nearby country " else "Preferred country ") +
+                    "${PowRegions.name(regionPhaseTried)} did not connect — trying all countries",
             )
+            restartPsiphonController()
+            return
         }
         ladderAttempts += 1
         if (ladderAttempts >= ladder.size) {
@@ -2191,11 +2177,6 @@ class PowConnectionCoordinator(
                     watchdogStallStrikes = 0
                     watchdogTx = stats.txBytes
                     watchdogRx = stats.rxBytes
-                    // A stalled-looking path that still answers a real request is kept.
-                    if (processesAlive() && runCatching { measureQualityProbe() }.getOrDefault(0L) > 0L) {
-                        AppLogRepository.info(LogSource.POW, "Watchdog: ${verdict.reason}, but a probe got through; keeping the tunnel")
-                        continue
-                    }
                     AppLogRepository.warning(LogSource.POW, "Watchdog: ${verdict.reason}")
                     notifyPathLost(verdict.reason)
                 }
@@ -2568,19 +2549,4 @@ class PowConnectionCoordinator(
         private const val INNER_CONNECT_TIMEOUT_MS = 8 * 60_000L
         private const val GHOST_DRAIN_MS = 3_000L
     }
-}
-
-/**
- * Which Psiphon egress region a start asks for. A country the user picked is authoritative:
- * it is kept on every strategy, restart and retune; only an automatic exit may move.
- */
-internal object PsiphonRegionPolicy {
-    fun preferred(chosen: String?, bias: Boolean, biasRegion: String?): String? = when {
-        chosen != null -> chosen
-        bias -> biasRegion
-        else -> null
-    }
-
-    /** On a ladder step: drop the region only for a nearby head start, never a picked country. */
-    fun dropRegionOnEscalate(nearby: Boolean, chosen: String?): Boolean = chosen == null
 }

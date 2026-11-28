@@ -2,11 +2,7 @@ package com.uacspoofer.mobile.simorgh
 
 import com.uacspoofer.mobile.core.ConnectionState
 import com.uacspoofer.mobile.engine.EngineMode
-import com.uacspoofer.mobile.engine.pow.PsiphonRegionPolicy
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StickySelectionTest {
@@ -35,18 +31,5 @@ class StickySelectionTest {
         assertEquals(auto.displayCode, auto.stickyCode)
         val autoMode = connected(Selection(EngineMode.UAC_POW, "DE", autoEngine = true), exit = "NL")
         assertEquals(autoMode.displayCode, autoMode.stickyCode)
-    }
-
-    @Test fun psiphonKeepsAPickedCountryOnEveryStart() {
-        assertEquals("DE", PsiphonRegionPolicy.preferred(chosen = "DE", bias = false, biasRegion = null))
-        assertEquals("DE", PsiphonRegionPolicy.preferred(chosen = "DE", bias = true, biasRegion = "NO"))
-        assertFalse(PsiphonRegionPolicy.dropRegionOnEscalate(nearby = false, chosen = "DE"))
-        assertFalse(PsiphonRegionPolicy.dropRegionOnEscalate(nearby = true, chosen = "DE"))
-    }
-
-    @Test fun psiphonAutomaticMayMove() {
-        assertEquals("NO", PsiphonRegionPolicy.preferred(chosen = null, bias = true, biasRegion = "NO"))
-        assertNull(PsiphonRegionPolicy.preferred(chosen = null, bias = false, biasRegion = "NO"))
-        assertTrue(PsiphonRegionPolicy.dropRegionOnEscalate(nearby = true, chosen = null))
     }
 }

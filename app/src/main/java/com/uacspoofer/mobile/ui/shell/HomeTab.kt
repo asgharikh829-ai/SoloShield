@@ -265,19 +265,37 @@ private fun ConnectStep(location: CurrentLocation) {
     val sx = LocalSx.current
     val auto by AutoConnector.progress.collectAsStateWithLifecycle()
     val engine = auto.engine ?: location.engine
-    val detail = when {
-        engine.isTor -> TorStatusStore.status.collectAsStateWithLifecycle().value.bootstrapPercent.takeIf { it > 0 }?.let { "$it٪" }
-        engine.isPow -> PowStatusStore.status.collectAsStateWithLifecycle().value.progressPercent.takeIf { it > 0 }?.let { "$it٪" }
-        engine.isFoxy -> FoxyStatusStore.status.collectAsStateWithLifecycle().value.detail.takeIf { it.isNotBlank() }?.take(40)
-        else -> null
+    val tor = TorStatusStore.status.collectAsStateWithLifecycle().value
+    val pow = PowStatusStore.status.collectAsStateWithLifecycle().value
+    val foxy = FoxyStatusStore.status.collectAsStateWithLifecycle().value
+    val direct = com.uacspoofer.mobile.engine.direct.DirectStatusStore.status.collectAsStateWithLifecycle().value
+    val wg = com.uacspoofer.mobile.engine.wireguard.WgStatusStore.status.collectAsStateWithLifecycle().value
+    // Which step the engine is on right now, so the user sees it is still working.
+    val (percent, step) = when {
+        engine.isTor -> tor.bootstrapPercent to tor.detail
+        engine.isPow -> pow.progressPercent to pow.detail
+        engine.isFoxy -> 0 to foxy.detail
+        engine.isDirect -> direct.progressPercent to direct.detail
+        engine.isWireGuard -> 0 to wg.detail
+        else -> 0 to ""
     }
-    val name = engineName(engine)
+    var seconds by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000L)
+            seconds += 1
+        }
+    }
     val text = buildString {
-        append(name)
+        append(engineName(engine))
         if (auto.active && auto.total > 1) append(" · ${auto.index} از ${auto.total}")
-        if (detail != null) append(" · $detail")
+        if (percent > 0) append(" · $percent٪")
+        append(" · $seconds ثانیه")
     }
     SText(text, size = 13.sp, color = sx.textDim)
+    val stepLine = step.lineSequence().firstOrNull().orEmpty().trim().take(60)
+    if (stepLine.isNotEmpty()) SText(stepLine, size = 12.sp, color = sx.textDim)
+    if (seconds >= 5) SText("لطفاً صبر کنید؛ اتصال در ایران ممکن است تا یک دقیقه طول بکشد.", size = 12.sp, color = sx.textDim)
 }
 
 /** Real engine name, with the PoW exit mode resolved (Cloudflare WARP / Psiphon / both). */

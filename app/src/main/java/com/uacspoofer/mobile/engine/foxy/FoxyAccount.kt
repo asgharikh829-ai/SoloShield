@@ -140,6 +140,18 @@ class FoxyAccount private constructor(context: Context) {
 
 /** Plain Persian explanation for anything the Firefox VPN path throws. */
 object FoxyErrors {
+    /** Mozilla asked for a CAPTCHA (Fastly challenge type "captcha"): only a fresh sign-in helps. */
+    fun isCaptcha(error: Throwable?): Boolean {
+        var e = error
+        var depth = 0
+        while (e != null && depth < 6) {
+            if (e.message.orEmpty().contains("CAPTCHA", ignoreCase = true)) return true
+            e = e.cause
+            depth++
+        }
+        return false
+    }
+
     fun persian(error: Throwable?): String {
         val message = error?.message.orEmpty()
         return when {
@@ -148,6 +160,7 @@ object FoxyErrors {
             error is FoxyBinaryMissingException -> "هسته‌ی Firefox VPN داخل این نسخه نیست. نسخه‌ی کامل را نصب کن."
             error is SecureStorageException -> "حافظه‌ی امن گوشی در دسترس نیست. قفل گوشی را باز کن و دوباره امتحان کن."
             error is QuotaExceededError -> "سهمیه‌ی رایگان این ماه حساب فایرفاکس تمام شده."
+            isCaptcha(error) -> "موزیلا برای ورود کپچا (تأیید ربات‌نبودن) خواست و برنامه نمی‌تواند خودکار حلش کند. از صفحه‌ی Firefox VPN خارج شو و دوباره وارد حساب شو؛ اگر باز تکرار شد شبکه را عوض کن (وای‌فای / دیتا)."
             error is FastlyBlockedException -> "سد ضدربات موزیلا درخواست را رد کرد (۴۰۶). شبکه را عوض کن (وای‌فای / دیتا) و دوباره امتحان کن."
             error is TokenInvalidError -> "موزیلا اجازه‌ی VPN را به این حساب نداد. ممکن است در کشور تو یا برای این حساب فعال نباشد."
             error is FxaRefreshFailure && error.permanent -> "نشست حساب منقضی شده. دوباره وارد شو."

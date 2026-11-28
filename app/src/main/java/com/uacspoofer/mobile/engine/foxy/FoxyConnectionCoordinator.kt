@@ -96,25 +96,20 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
         // The pass, the server list and the edge ping do not depend on each other's result
         // beyond list -> ping, so they run concurrently instead of strictly one after another.
         val (pass, ranked) = kotlinx.coroutines.coroutineScope {
-            val passJob = async { FoxyPassCache.fresh(account.status.value.email) ?: bounded(90_000L, "proxy pass") { mintPass(account) } }
+            val passJob = async { bounded(90_000L, "proxy pass") { mintPass(account) } }
             val rankJob = async {
                 val countries = bounded(30_000L, "server list") { loadCountries() }
                 val candidates = candidatesFor(countries, prefs.countryCode)
                 if (candidates.isEmpty()) throw FoxyUnusableException("No Mozilla server for ${prefs.countryCode.ifBlank { "auto" }}")
                 publish(FoxyPhase.PINGING, "اندازه‌گیری پینگ واقعی سرورها")
-                // Last edge that worked on this network goes first; pinging stops after three
-                // TLS-reachable edges.
-                val netKeyNow = runCatching { com.uacspoofer.mobile.engine.pow.PowNetworkScoreboard.networkKey(app) }.getOrDefault("unknown")
-                val lastHost = FoxyLastGood.get(app, netKeyNow)?.host
-                val ordered = candidates.sortedBy { if (it.host == lastHost) 0 else 1 }
-                bounded(30_000L, "ping") { FoxyPing.rank(ordered.take(16), parallel = 6, enoughReachable = 3) }
+                bounded(30_000L, "ping") { FoxyPing.rank(candidates.take(16), parallel = 6) }
             }
             passJob.await() to rankJob.await()
         }
         val port = if (proxyMode) settings.socksPort else prefs.socksPort
         val iranRuleSet = iranRuleSetIfEnabled()
+        val versions = versionOrder(prefs)
         val netKey = runCatching { com.uacspoofer.mobile.engine.pow.PowNetworkScoreboard.networkKey(app) }.getOrDefault("unknown")
-        val versions = FoxyLastGood.versionOrder(prefs.protocol, FoxyLastGood.get(app, netKey)?.version ?: prefs.lastGoodVersion)
         val antiStore = FoxyAntiFilterStore.get(app)
         val signal = AntiFilterPlan.signalOf(ranked.map { it.second })
         // Inside Auto the whole Firefox VPN attempt has one budget; the methods share what the
@@ -156,7 +151,6 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
             startBox(chosen)
         }
         store.update { it.copy(lastGoodVersion = chosen.version) }
-        FoxyLastGood.put(app, netKey, FoxyLastGood.Entry(chosen.version, chosen.candidate.host))
         antiStore.update { memory ->
             val m = memory.withMethod(netKey, winnerMethod)
             if (winnerMethod == AntiFilterMethod.CLEAN_IP && chosen.edgeAddress != null) {
@@ -225,18 +219,10 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
             AntiFilterMethod.CLEAN_IP -> cleanEdges(ranked, netKey)
             else -> FoxyPathPlan.pickServers(usable.map { it.second }).map { usable[it] }
         }
-        // Race the first few server/version pairs on side cores with short timeouts; the ones
-        // that answered are measured for real first, in the order they answered.
-        val pairs = pick.flatMap { (candidate, ping) ->
-            FoxyPathPlan.versionsFor(ping, versions)
-                .let { all -> if (method.tcpOnly) all.filter { it != 3 } else all }
-                .map { Triple(candidate, ping, it) }
-        }
-        val raced = racePairs(pairs, pass, proxyMode, iranRuleSet, method)
-        val ordered = raced + pairs.filterNot { it in raced }
-        for ((candidate, ping) in ordered.map { it.first to it.second }.distinct()) {
+        for ((candidate, ping) in pick) {
             val perServer = mutableListOf<Pair<Int, FoxyPathResult>>()
-            val serverVersions = ordered.filter { it.first == candidate && it.second == ping }.map { it.third }
+            val serverVersions = FoxyPathPlan.versionsFor(ping, versions)
+                .let { all -> if (method.tcpOnly) all.filter { it != 3 } else all }
             for (version in serverVersions) {
                 coroutineContext.ensureActive()
                 publish(
@@ -290,58 +276,6 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
         }
     }
 
-    /**
-     * Starts up to [RACE_WIDTH] pairs at once, each on its own side core and port, and returns
-     * those whose first request through the edge succeeded, fastest first. Side cores are
-     * always stopped; the main core then runs the winner.
-     */
-    private suspend fun racePairs(
-        pairs: List<Triple<ProxyCandidate, FoxyPingResult, Int>>,
-        pass: ProxyPass,
-        proxyMode: Boolean,
-        iranRuleSet: String?,
-        method: AntiFilterMethod,
-    ): List<Triple<ProxyCandidate, FoxyPingResult, Int>> {
-        if (pairs.size < 2) return emptyList()
-        val batch = pairs.take(RACE_WIDTH)
-        publish(FoxyPhase.TESTING, "مسابقه‌ی ${batch.size} مسیر هم‌زمان")
-        val results = kotlinx.coroutines.coroutineScope {
-            batch.mapIndexed { i, pair ->
-                async {
-                    val side = FoxyBox(app, "foxy-race-$i")
-                    try {
-                        withTimeoutOrNull(RACE_TIMEOUT_MS) {
-                            val port = com.uacspoofer.mobile.engine.wireguard.WgProbe.freePort()
-                            val config = FoxyBoxConfig.build(
-                                candidate = pair.first,
-                                edgeAddress = pair.second.address,
-                                version = pair.third,
-                                proxyPass = pass.token,
-                                listenPort = port,
-                                paused = false,
-                                directDomains = emptyList(),
-                                iranRuleSetPath = iranRuleSet,
-                                antiFilter = method,
-                            )
-                            side.start(config, port, readyTimeoutMs = 6_000L)
-                            FoxyProbe.latencyMs(port, timeoutMs = 5_000L)?.let { pair to it }
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Throwable) {
-                        null
-                    } finally {
-                        runCatching { side.stop() }
-                    }
-                }
-            }.map { it.await() }
-        }
-        val winners = results.filterNotNull().sortedBy { it.second }.map { it.first }
-        AppLogger.i(TAG, "race: ${winners.size}/${batch.size} answered " +
-            winners.joinToString { "${FoxyProtocol.labelFor(it.third)}@${it.first.host}" })
-        return winners
-    }
-
     @Volatile private var activeVersion = 0
     @Volatile private var activeTarget: Session? = null
 
@@ -385,6 +319,13 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
     private fun isGood(result: FoxyPathResult): Boolean =
         (result.bytesPerSecond ?: 0L) >= FoxyProbe.GOOD_BYTES_PER_SECOND &&
             (result.latencyMs ?: Int.MAX_VALUE) <= FoxyProbe.GOOD_LATENCY_MS
+
+    private fun versionOrder(prefs: FoxyEngineSettings): List<Int> {
+        if (prefs.protocol != FoxyProtocol.AUTO) return listOf(prefs.protocol.version)
+        val base = listOf(3, 2, 1)
+        val last = prefs.lastGoodVersion
+        return if (last in base) listOf(last) + base.filter { it != last } else base
+    }
 
     private suspend fun loadCountries(): List<VpnCountry> {
         val client = ServerListClient(app)
@@ -432,7 +373,6 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
             "Guardian returned an invalid proxy credential"
         }
         account.publishQuota(pass.quotaRemaining, pass.quotaMax)
-        FoxyPassCache.put(account.status.value.email, pass)
         return pass
     }
 
@@ -480,7 +420,7 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
     suspend fun healthy(): Boolean {
         val port = socksPort().takeIf { it > 0 } ?: return false
         if (!box.isRunning()) return false
-        return FoxyProbe.reachable(port)
+        return FoxyProbe.latencyMs(port, timeoutMs = 8_000L) != null
     }
 
     fun stop() = stopInternal()
@@ -522,8 +462,5 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
         private const val TUN_RESERVE_MS = 5_000L
         /** A method the user picked (or Auto outside the Auto engine) is not cut by a budget. */
         private const val MANUAL_BUDGET_MS = 10 * 60_000L
-        /** Server/HTTP-version pairs raced at once on side cores. */
-        private const val RACE_WIDTH = 3
-        private const val RACE_TIMEOUT_MS = 12_000L
     }
 }

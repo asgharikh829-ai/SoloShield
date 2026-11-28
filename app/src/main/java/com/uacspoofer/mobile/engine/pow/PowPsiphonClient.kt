@@ -92,7 +92,30 @@ internal class PowPsiphonClient(
         incomingThread.quitSafely()
     }
 
+    /**
+     * bindService() refuses (returns false) for a moment while the previous session's inner-hop
+     * process is still being torn down; retry a few times before giving up.
+     */
     private suspend fun ensureBound() {
+        var attempt = 0
+        while (true) {
+            try {
+                bindOnce()
+                return
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: IllegalStateException) {
+                // Only an immediate refusal is retried; a start timeout already waited long enough.
+                if (error.message?.startsWith("Could not bind") != true) throw error
+                attempt++
+                if (attempt >= BIND_ATTEMPTS) throw error
+                unbindOnMain()
+                kotlinx.coroutines.delay(BIND_RETRY_DELAY_MS * attempt)
+            }
+        }
+    }
+
+    private suspend fun bindOnce() {
         if (bound.get() && outgoing != null) return
         val waiter = CompletableDeferred<Unit>()
         bindWaiter = waiter
@@ -229,6 +252,8 @@ internal class PowPsiphonClient(
 
     companion object {
         private const val BIND_TIMEOUT_MS = 15_000L
+        private const val BIND_ATTEMPTS = 4
+        private const val BIND_RETRY_DELAY_MS = 750L
         private const val STOP_TIMEOUT_MS = 8_000L
     }
 }

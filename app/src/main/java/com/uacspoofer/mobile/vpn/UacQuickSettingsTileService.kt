@@ -121,8 +121,6 @@ class UacQuickSettingsTileService : TileService() {
     }
 
     private fun disconnect() {
-        com.uacspoofer.mobile.simorgh.EngineSwitcher.cancelPending()
-        com.uacspoofer.mobile.simorgh.auto.AutoConnector.cancel()
         if (!ConnectionStateStore.tryBeginDisconnect()) return
         runCatching { VpnController.stop(this) }
             .onFailure { ConnectionStateStore.markDisconnected() }

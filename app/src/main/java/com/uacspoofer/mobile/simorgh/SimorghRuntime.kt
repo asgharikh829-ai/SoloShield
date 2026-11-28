@@ -221,19 +221,18 @@ object SimorghRuntime {
         if (reconnectTimes.size >= 3) return
         if (AutoConnector.running()) return
         if (runCatching { VpnService.prepare(app) }.getOrNull() != null) return
-        if (EngineSwitcher.busy()) return
         reconnectTimes.addLast(now)
         runCatching { AppLogRepository.warning(LogSource.SERVICE, "Auto-reconnect: $reason") }
-        // Same serialized path as a manual switch: never races a user pick or a second reconnect.
         withContext(Dispatchers.Main) {
-            if (ConnectionStateStore.state.value != ConnectionState.CONNECTED) return@withContext
-            EngineSwitcher.switch(
-                app,
-                key = "reconnect:$now",
-                liveKey = { null },
-                apply = {},
-                connect = { EngineSwitcher.startConnect(app, bypassAuto = false) },
-            )
+            if (!ConnectionStateStore.tryBeginDisconnect()) return@withContext
+            runCatching { VpnController.stop(app) }
+        }
+        withTimeoutOrNull(12_000L) {
+            ConnectionStateStore.state.first { it == ConnectionState.DISCONNECTED || it == ConnectionState.ERROR }
+        } ?: return
+        delay(1_000L)
+        withContext(Dispatchers.Main) {
+            if (ConnectionStateStore.tryBeginConnect()) runCatching { VpnController.start(app) }
         }
     }
 

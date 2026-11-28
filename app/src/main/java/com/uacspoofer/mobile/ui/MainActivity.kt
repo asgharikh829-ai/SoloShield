@@ -243,8 +243,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginDisconnect() {
-        // A stop wins over a switch that is still waiting to start its engine.
-        com.uacspoofer.mobile.simorgh.EngineSwitcher.cancelPending()
         val autoWasRunning = com.uacspoofer.mobile.simorgh.auto.AutoConnector.running()
         com.uacspoofer.mobile.simorgh.auto.AutoConnector.cancel()
         if (!ConnectionStateStore.tryBeginDisconnect()) {

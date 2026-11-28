@@ -25,9 +25,9 @@ class FoxyUnusableException(message: String) : IllegalStateException(message)
  * The child runs with Blackdey's UID, and Blackdey excludes its own package from the VPN,
  * so its sockets to Mozilla's edge never loop through the tunnel.
  */
-internal class FoxyBox(context: Context, name: String = "foxy") {
+internal class FoxyBox(context: Context) {
     private val appContext = context.applicationContext
-    private val workDir = File(appContext.filesDir, name).apply { mkdirs() }
+    private val workDir = File(appContext.filesDir, "foxy").apply { mkdirs() }
     private val configFile = File(workDir, "config.json")
     private val tail = ConcurrentLinkedDeque<String>()
     @Volatile private var process: Process? = null
@@ -203,21 +203,12 @@ internal object FoxyBoxConfig {
             .put("headers", JSONObject().put("Proxy-Authorization", "Bearer $proxyPass"))
             .put("tls", tls)
         if (edgeAddress == null) proxy.put("domain_resolver", "local")
-        // HTTP/1.1 gets none of these (unknown to its transport); HTTP/2 and HTTP/3 share the
-        // outbound's stream options. HTTP/3: shorter keepalive so NAT on mobile lines keeps the
-        // QUIC flow open, and larger windows for the long-RTT path.
         if (version == 2) {
             proxy.put("max_concurrent_streams", 100)
             proxy.put("stream_receive_window", "16 MB")
             proxy.put("connection_receive_window", "32 MB")
             proxy.put("idle_timeout", "30s")
             proxy.put("keep_alive_period", "15s")
-        } else if (version == 3) {
-            proxy.put("max_concurrent_streams", 100)
-            proxy.put("stream_receive_window", "8 MB")
-            proxy.put("connection_receive_window", "24 MB")
-            proxy.put("idle_timeout", "45s")
-            proxy.put("keep_alive_period", "10s")
         }
         root.put("outbounds", JSONArray()
             .put(proxy)
@@ -225,10 +216,6 @@ internal object FoxyBoxConfig {
 
         val rules = JSONArray()
         rules.put(JSONObject().put("ip_is_private", true).put("outbound", "direct-out"))
-        if (version != 3) {
-            // HTTP/1.1 and HTTP/2 carry UDP poorly: refuse QUIC (udp/443) so apps fall back to TCP.
-            rules.put(JSONObject().put("network", "udp").put("port", 443).put("action", "reject"))
-        }
         val domains = directDomains.map { it.trim().trimStart('.').lowercase() }
             .filter { FoxyHosts.isValidEdgeHost(it) }
             .distinct()

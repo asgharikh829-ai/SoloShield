@@ -94,6 +94,7 @@ class UacHomeWidgetProvider : AppWidgetProvider() {
         private const val EXTRA_ENGINE = "engine"
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val engineGate = AtomicBoolean(false)
         private val glowGeneration = AtomicInteger(0)
         private var glowJob: Job? = null
         private var sampleJob: Job? = null
@@ -417,37 +418,39 @@ class UacHomeWidgetProvider : AppWidgetProvider() {
 
         private fun disconnect(context: Context) {
             val app = context.applicationContext
-            com.uacspoofer.mobile.simorgh.EngineSwitcher.cancelPending()
-            com.uacspoofer.mobile.simorgh.auto.AutoConnector.cancel()
             if (!ConnectionStateStore.tryBeginDisconnect()) return
             runCatching { VpnController.stop(app) }
                 .onFailure { ConnectionStateStore.markDisconnected() }
         }
 
         private fun switchEngine(context: Context, mode: EngineMode) {
-            val app = context.applicationContext
-            val store = EngineModeStore.get(app)
-            if (store.snapshot() == mode) return
-            val state = ConnectionStateStore.state.value
-            val live = state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING
-            val busy = com.uacspoofer.mobile.simorgh.EngineSwitcher.busy()
-            if (!live && canChangeEngineMode(state) && !busy) {
-                store.setMode(mode)
-                updateAll(app)
-                return
+            scope.launch {
+                if (!engineGate.compareAndSet(false, true)) return@launch
+                try {
+                    val store = EngineModeStore.get(context)
+                    if (store.snapshot() == mode) return@launch
+                    val live = ConnectionStateStore.state.value == ConnectionState.CONNECTED ||
+                        ConnectionStateStore.state.value == ConnectionState.CONNECTING
+                    if (live) {
+                        if (!ConnectionStateStore.tryBeginDisconnect()) return@launch
+                        runCatching { VpnController.stop(context) }
+                        val settled = withTimeoutOrNull(15_000L) {
+                            ConnectionStateStore.state.first { canChangeEngineMode(it) }
+                        }
+                        if (settled == null) return@launch
+                    } else if (!canChangeEngineMode(ConnectionStateStore.state.value)) {
+                        return@launch
+                    }
+                    if (store.setMode(mode) != EngineModeChangeResult.APPLIED) return@launch
+                    if (live) {
+                        delay(250)
+                        connect(context)
+                    }
+                } finally {
+                    engineGate.set(false)
+                    updateAll(context)
+                }
             }
-            // Same serialized switch as the app: stop, wait for full teardown, then start.
-            com.uacspoofer.mobile.simorgh.EngineSwitcher.switch(
-                app,
-                key = "widget:${mode.id}",
-                liveKey = { if (live) "widget:${store.snapshot().id}" else null },
-                apply = {
-                    if (store.setMode(mode) != EngineModeChangeResult.APPLIED) store.setModeForAuto(mode)
-                    com.uacspoofer.mobile.simorgh.auto.AutoConnector.bypassOnce = true
-                    updateAll(app)
-                },
-                connect = if (live || busy) ({ connect(app) }) else null,
-            )
         }
 
         private fun needsPermission(context: Context): Boolean {

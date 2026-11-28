@@ -255,7 +255,8 @@ class GuardianClient(
                 FoxyRemoteConfig.triggerRefresh()
                 throw GuardianHttpError(
                     "Mozilla's bot protection rejected this request (HTTP 406) and the challenge " +
-                        "could not be solved automatically. Try again later or on another network.",
+                        "could not be solved automatically (${solveFailure.message.orEmpty()}). " +
+                        "Try again later or on another network.",
                     406,
                 )
             }

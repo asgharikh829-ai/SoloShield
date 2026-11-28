@@ -79,7 +79,7 @@ internal object FoxyCleanEdgeScanner {
                         async {
                             gate.withPermit {
                                 if (hits.size >= want) return@withPermit
-                                SocketGuard.current().use { guard -> probe(ip, sni, port, guard) }?.let { hits += CleanEdgeHit(ip, it) }
+                                probe(ip, sni, port)?.let { hits += CleanEdgeHit(ip, it) }
                             }
                         }
                     }.awaitAll()
@@ -89,13 +89,13 @@ internal object FoxyCleanEdgeScanner {
         }
 
     /** TLS handshake time in ms when [ip] serves a valid certificate for [sni]; null otherwise. */
-    fun probe(ip: String, sni: String, port: Int, guard: SocketGuard? = null): Int? {
+    fun probe(ip: String, sni: String, port: Int): Int? {
         val address = runCatching { InetAddress.getByName(ip) }.getOrNull() as? Inet4Address ?: return null
         if (FoxyPing.isBogus(address)) return null
         var raw: Socket? = null
         var ssl: SSLSocket? = null
         return try {
-            val socket = Socket(Proxy.NO_PROXY).also { guard?.track(it) }
+            val socket = Socket(Proxy.NO_PROXY)
             raw = socket
             socket.tcpNoDelay = true
             val start = System.nanoTime()

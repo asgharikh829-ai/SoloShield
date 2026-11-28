@@ -52,7 +52,7 @@ object VpnController {
 
     fun applyFoxyCountry(context: Context) {
         val state = ConnectionStateStore.state.value
-        if (state != ConnectionState.CONNECTED && state != ConnectionState.CONNECTING) return
+        if (state != ConnectionState.CONNECTED) return
         val intent = Intent(context, UacVpnService::class.java).setAction(UacVpnService.ACTION_APPLY_FOXY_COUNTRY)
         context.startService(intent)
     }

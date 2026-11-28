@@ -12,6 +12,13 @@ import com.uacspoofer.mobile.engine.pow.PowEngineStore
 import com.uacspoofer.mobile.engine.tor.TorEngineStore
 import com.uacspoofer.mobile.profiles.ProfileStore
 import com.uacspoofer.mobile.simorgh.auto.AutoConnector
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** An exact way out the user picked: engine plus country (or config). */
 data class Target(val engine: EngineMode, val countryCode: String = "", val profileId: String = "")
@@ -22,6 +29,8 @@ data class Target(val engine: EngineMode, val countryCode: String = "", val prof
  * notification, widget and map all follow because they read [LocationState].
  */
 object SelectionActions {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     fun select(context: Context, target: Target) {
         val app = context.applicationContext
         val code = target.countryCode.trim().uppercase()
@@ -47,8 +56,6 @@ object SelectionActions {
 
     /**
      * [connect] is the activity's connect entry (it asks for VPN permission when needed).
-     * Every restart goes through [EngineSwitcher]: Auto cancelled, the running engine stopped
-     * and fully torn down, then the target engine selected and connected, one at a time.
      */
     fun apply(context: Context, target: Target, connect: () -> Unit) {
         val app = context.applicationContext
@@ -56,43 +63,46 @@ object SelectionActions {
         select(app, target)
         val state = ConnectionStateStore.state.value
         val sameEngine = engines.snapshot() == target.engine
-        val switching = EngineSwitcher.busy() || AutoConnector.running()
-        when {
-            !switching && (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR) -> {
+        when (state) {
+            ConnectionState.DISCONNECTED, ConnectionState.ERROR -> {
                 engines.setMode(target.engine)
                 AutoConnector.bypassOnce = true
                 connect()
             }
-            !switching && state == ConnectionState.CONNECTED && sameEngine -> when (target.engine) {
-                // Same engine, new country or config: changed in place, no restart.
-                EngineMode.XRAY_CF -> VpnController.switchProfile(app)
-                EngineMode.FOXY_FIREFOX -> VpnController.applyFoxyCountry(app)
-                EngineMode.TOR_WEBTUNNEL -> VpnController.applyTorExit(app)
-                EngineMode.UAC_POW -> VpnController.applyPowExit(app)
-                EngineMode.UAC_DIRECT -> Unit // selectDirectExit already applied it live
-                EngineMode.WIREGUARD -> restartWith(app, target, connect)
+            ConnectionState.CONNECTED -> if (sameEngine && !AutoConnector.running()) {
+                when (target.engine) {
+                    EngineMode.XRAY_CF -> VpnController.switchProfile(app)
+                    EngineMode.FOXY_FIREFOX -> VpnController.applyFoxyCountry(app)
+                    EngineMode.TOR_WEBTUNNEL -> VpnController.applyTorExit(app)
+                    EngineMode.UAC_POW -> VpnController.applyPowExit(app)
+                    EngineMode.UAC_DIRECT -> Unit // selectDirectExit already applied it live
+                    EngineMode.WIREGUARD -> restartWith(app, target.engine, connect)
+                }
+            } else {
+                restartWith(app, target.engine, connect)
             }
-            else -> restartWith(app, target, connect)
+            ConnectionState.CONNECTING -> restartWith(app, target.engine, connect)
+            ConnectionState.DISCONNECTING -> scope.launch {
+                withTimeoutOrNull(12_000L) { ConnectionStateStore.state.first { it == ConnectionState.DISCONNECTED || it == ConnectionState.ERROR } }
+                engines.setMode(target.engine)
+                AutoConnector.bypassOnce = true
+                connect()
+            }
         }
     }
 
-    private fun keyOf(target: Target): String =
-        "target:${target.engine.id}|${target.countryCode.trim().uppercase()}|${target.profileId}"
-
-    private fun restartWith(app: Context, target: Target, connect: () -> Unit) {
-        EngineSwitcher.switch(
-            app,
-            key = keyOf(target),
-            liveKey = { null },
-            apply = {
-                val engines = EngineModeStore.get(app)
-                if (engines.setMode(target.engine) == com.uacspoofer.mobile.engine.EngineModeChangeResult.BLOCKED_WHILE_ACTIVE) {
-                    engines.setModeForAuto(target.engine)
-                }
-                // A server pick is a manual choice: Auto must not take over this connect.
-                AutoConnector.bypassOnce = true
-            },
-            connect = connect,
-        )
+    private fun restartWith(app: Context, engine: EngineMode, connect: () -> Unit) {
+        scope.launch {
+            AutoConnector.cancel()
+            if (ConnectionStateStore.tryBeginDisconnect()) runCatching { VpnController.stop(app) }
+            val done = withTimeoutOrNull(12_000L) {
+                ConnectionStateStore.state.first { it == ConnectionState.DISCONNECTED || it == ConnectionState.ERROR }
+            }
+            if (done == null) return@launch
+            delay(400L)
+            EngineModeStore.get(app).setMode(engine)
+            AutoConnector.bypassOnce = true
+            connect()
+        }
     }
 }

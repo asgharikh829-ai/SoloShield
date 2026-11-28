@@ -138,17 +138,10 @@ internal class AppUpdateManager(context: Context) {
         }
     }
 
+    /** The release APK that matches this device's ABIs (arm64-v8a preferred, else armeabi-v7a). */
     private fun resolveInstalledApkVariant(): String {
         if (BuildConfig.TV_MODE) return APK_VARIANT_TV
-        val apkPath = appContext.applicationInfo.sourceDir
-        val packed = runCatching { abisPackedInApk(apkPath) }.getOrDefault(emptySet())
-        if (packed.isNotEmpty()) {
-            val variant = variantFromPackedAbis(packed, Build.SUPPORTED_ABIS, tvMode = false)
-            preferences.edit().putString(KEY_INSTALLED_APK_VARIANT, variant).apply()
-            return variant
-        }
-        return preferences.getString(KEY_INSTALLED_APK_VARIANT, null)
-            ?: variantFromPackedAbis(emptySet(), Build.SUPPORTED_ABIS, tvMode = false)
+        return deviceApkVariant(Build.SUPPORTED_ABIS)
     }
 
     private data class DownloadSnapshot(val status: Int, val reason: Int, val progress: Int?)
@@ -171,7 +164,6 @@ internal class AppUpdateManager(context: Context) {
         private const val LATEST_RELEASE_API = "https://api.github.com/repos/luciferee6ih/blackdey/releases/latest"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val PREFERENCES_NAME = "app_update_state"
-        private const val KEY_INSTALLED_APK_VARIANT = "installed_apk_variant"
         private const val NETWORK_TIMEOUT_MS = 12_000
         private const val DOWNLOAD_POLL_MS = 450L
 

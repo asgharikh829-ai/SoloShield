@@ -39,13 +39,21 @@ open class PowPsiphonService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
+    /**
+     * Stops the tunnel but keeps the process. Killing the process here made the next connect
+     * (a reconnect, an inner-only rebuild, a quick disconnect/connect) bind while the old
+     * process was still dying or while the system refused to spawn a new one right away
+     * (seen on Xiaomi/Android 15): bindService() returned false and every retry failed with
+     * "Could not bind ... inner hop". Psiphon restarts cleanly inside the same process (the
+     * inner-only rebuild already did that), and an idle cached process is reclaimed by Android.
+     */
     override fun onDestroy() {
         stopRequested.set(true)
         runCatching { tunnel?.stop() }
         tunnel = null
+        callback = null
         worker.quitSafely()
         super.onDestroy()
-        Process.killProcess(Process.myPid())
     }
 
     private fun onCommand(message: Message): Boolean {

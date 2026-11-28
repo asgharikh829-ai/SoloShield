@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/luciferee6ih/blackdey/releases/latest"><img src="https://img.shields.io/github/v/release/luciferee6ih/blackdey?label=release&color=B3001B" alt="release"></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" alt="android">
-  <img src="https://img.shields.io/badge/ABI-arm64--v8a-555" alt="abi">
+  <img src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a-555" alt="abi">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="license"></a>
   <a href="https://t.me/theacproject"><img src="https://img.shields.io/badge/Telegram-@theacproject-26A5E4?logo=telegram&logoColor=white" alt="telegram"></a>
 </p>
@@ -46,7 +46,7 @@
 - به‌روزرسانی داخل برنامه از همین مخزن
 
 ### دانلود و نصب
-آخرین نسخه را از بخش [Releases](https://github.com/luciferee6ih/blackdey/releases/latest) بگیرید و فایل `Blackdey-<نسخه>-arm64-v8a.apk` را نصب کنید. فقط گوشی‌های ۶۴ بیتی (arm64-v8a) پشتیبانی می‌شوند.
+آخرین نسخه را از بخش [Releases](https://github.com/luciferee6ih/blackdey/releases/latest) بگیرید و برای گوشی‌های ۶۴ بیتی فایل `Blackdey-<نسخه>-arm64-v8a.apk` و برای گوشی‌های ۳۲ بیتی قدیمی‌تر `Blackdey-<نسخه>-armeabi-v7a.apk` را نصب کنید (اندروید ۷ به بالا). اگر مطمئن نیستید، اول arm64-v8a را امتحان کنید.
 
 ### پشتیبانی
 - کانال: [@theacproject](https://t.me/theacproject)
@@ -87,7 +87,7 @@
 - In-app updates from this repository
 
 ### Download
-Get the latest `Blackdey-<version>-arm64-v8a.apk` from [Releases](https://github.com/luciferee6ih/blackdey/releases/latest). Only 64-bit (arm64-v8a) devices are supported.
+Get `Blackdey-<version>-arm64-v8a.apk` (64-bit phones) or `Blackdey-<version>-armeabi-v7a.apk` (older 32-bit phones) from [Releases](https://github.com/luciferee6ih/blackdey/releases/latest). Android 7.0+. The in-app updater picks the right one.
 
 ### Support
 - Channel: [@theacproject](https://t.me/theacproject)

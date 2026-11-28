@@ -118,5 +118,7 @@ internal fun EngineIconRow(icon: ImageVector, title: String, subtitle: String, t
 /** ISO code -> flag emoji ("" for unknown). */
 internal fun flagOf(code: String?): String {
     val c = code?.uppercase()?.takeIf { it.length == 2 && it.all { ch -> ch in 'A'..'Z' } } ?: return ""
+    // Iran is drawn with the Lion and Sun flag everywhere (flag_ir); the emoji flag is the other one.
+    if (c == "IR") return "\uD83E\uDD81\u2600\uFE0F"
     return buildString { c.forEach { appendCodePoint(0x1F1E6 + (it - 'A')) } }
 }

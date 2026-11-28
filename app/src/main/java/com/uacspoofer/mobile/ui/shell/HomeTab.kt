@@ -71,6 +71,8 @@ import com.uacspoofer.mobile.simorgh.LocationState
 import com.uacspoofer.mobile.simorgh.ProtectedTimeStore
 import com.uacspoofer.mobile.simorgh.RecentLocations
 import com.uacspoofer.mobile.simorgh.RecentLocation
+import com.uacspoofer.mobile.simorgh.SmartLocation
+import com.uacspoofer.mobile.simorgh.WgCandidate
 import com.uacspoofer.mobile.simorgh.SelectionActions
 import com.uacspoofer.mobile.simorgh.SimorghRuntime
 import com.uacspoofer.mobile.simorgh.Target
@@ -320,10 +322,16 @@ private fun LocationCard(state: ConnectionState, location: CurrentLocation, onOp
     val code = location.stickyCode
     val mismatch = location.exitMismatchCode
     val city = location.exit.city.takeIf { location.exitVerified && it.isNotBlank() && mismatch.isEmpty() }
-    val smart = code.isEmpty()
+    val context = LocalContext.current
+    val pow by remember(context) { PowEngineStore.get(context) }.settings.collectAsStateWithLifecycle()
+    val home by ExitIpChecker.home.collectAsStateWithLifecycle()
+    val warp = state == ConnectionState.CONNECTED &&
+        SmartLocation.isWarpHomeExit(location.engine, pow.exitMode, location.displayCode, home.countryCode)
+    val smart = code.isEmpty() || warp
     val title: String
     val subtitle: String
     when {
+        warp -> { title = SmartLocation.WARP_LABEL; subtitle = "مکان فعلی · خروجی Cloudflare" }
         location.selection.countryless && smart -> { title = "مستقیم (بدون سرور)"; subtitle = engineName(location.engine) }
         smart && location.selection.engine.isXray && location.selection.profileName.isNotBlank() && !location.selection.autoEngine -> {
             title = location.selection.profileName; subtitle = "کانفیگ انتخاب‌شده"
@@ -355,22 +363,31 @@ private fun LocationCard(state: ConnectionState, location: CurrentLocation, onOp
 }
 
 /**
- * What «مکان اخیر» shows: the newest place the user really connected through, never their own
- * country (a Direct session or an exit check that ran outside the tunnel records it).
+ * What «مکان اخیر» shows: the place used BEFORE the current connection. While connected the
+ * newest entry is the current session, so it is skipped; disconnected, the newest entry is the
+ * previous connection. Never empty when there was one: an exit in the user's own country (WARP,
+ * Direct) is named by its engine instead of the home country.
  */
 internal data class RecentPlace(val code: String, val title: String, val entry: RecentLocation)
 
-internal fun recentPlace(items: List<RecentLocation>, homeCode: String): RecentPlace? {
+internal fun recentPlace(
+    items: List<RecentLocation>,
+    homeCode: String,
+    connected: Boolean = false,
+    engineLabel: (EngineMode) -> String = { engineDisplayName(it) },
+): RecentPlace? {
     val home = homeCode.uppercase()
-    for (r in items) {
-        if (r.engine == EngineMode.UAC_DIRECT) continue
-        val exit = r.countryCode.uppercase().takeIf { it.length == 2 && it != home }
-        val picked = r.selectedCode.uppercase().takeIf { it.length == 2 && it != home }
-        val code = exit ?: picked
-        if (code != null) return RecentPlace(code, countryName(code).ifEmpty { code }, r)
-        if (r.profileName.isNotBlank()) return RecentPlace("", r.profileName, r)
+    val previous = if (connected) items.drop(1) else items
+    val r = previous.firstOrNull() ?: return null
+    val exit = r.countryCode.uppercase().takeIf { it.length == 2 && it != home }
+    val picked = r.selectedCode.uppercase().takeIf { it.length == 2 && it != home }
+    val code = if (r.engine == EngineMode.UAC_DIRECT) null else exit ?: picked
+    return when {
+        code != null -> RecentPlace(code, countryName(code).ifEmpty { code }, r)
+        r.profileName.isNotBlank() -> RecentPlace("", r.profileName, r)
+        r.engine == EngineMode.UAC_DIRECT -> RecentPlace("", "مستقیم (بدون سرور)", r)
+        else -> RecentPlace("", engineLabel(r.engine), r)
     }
-    return null
 }
 
 @Composable
@@ -380,27 +397,42 @@ private fun ShortcutTiles(onConnect: () -> Unit) {
     val fastest by FastestRepository.state.collectAsStateWithLifecycle()
     val recent by remember(context) { RecentLocations.get(context) }.items.collectAsStateWithLifecycle()
     val home by ExitIpChecker.home.collectAsStateWithLifecycle()
-    val best = remember(fastest) { fastest.sorted.firstOrNull { it.pingMs != null } }
-    val last = remember(recent, home.countryCode) { recentPlace(recent, home.countryCode) }
+    val location by LocationState.current.collectAsStateWithLifecycle()
+    val pow by remember(context) { PowEngineStore.get(context) }.settings.collectAsStateWithLifecycle()
+    val wgLib by remember(context) { com.uacspoofer.mobile.engine.wireguard.WgTunnelStore.get(context) }.library.collectAsStateWithLifecycle()
+    val engine = location.engine
+    val autoEngine = location.selection.autoEngine && !location.live
+    val smart = remember(fastest, engine, autoEngine, wgLib, pow.exitMode, home.countryCode) {
+        SmartLocation.pick(
+            engine = engine,
+            autoEngine = autoEngine,
+            rows = fastest.rows,
+            wgTunnels = wgLib.tunnels.map { t -> WgCandidate(t.id, t.countryCode.orEmpty(), t.name, wgLib.results[t.id]?.takeIf { it.ok }?.latencyMs) },
+            powExit = pow.exitMode,
+            homeCode = home.countryCode,
+            countryLabel = { countryName(it) },
+        )
+    }
+    val connected = ConnectionStateStore.state.collectAsStateWithLifecycle().value == ConnectionState.CONNECTED
+    val last = remember(recent, home.countryCode, connected) { recentPlace(recent, home.countryCode, connected) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (sx.compact) 10.dp else 12.dp)) {
         ShortcutTile(
             title = "مکان هوشمند",
             icon = Icons.Outlined.Bolt,
-            code = best?.countryCode,
-            value = best?.let { countryName(it.countryCode).ifEmpty { it.title } } ?: "یافتن سریع‌ترین",
-            detail = best?.pingMs?.let { "$it ms" },
-            accentValue = best != null,
+            code = smart?.code,
+            value = smart?.title ?: "یافتن سریع‌ترین",
+            detail = smart?.detail,
+            accentValue = smart != null,
             modifier = Modifier.weight(1f),
         ) {
-            best?.let { SelectionActions.apply(context, Target(it.engine, if (it.engine.isXray) "" else it.countryCode, it.profileId), onConnect) }
-                ?: FastestRepository.pingAll(context)
+            if (smart != null) SelectionActions.apply(context, smart.target, onConnect) else FastestRepository.pingAll(context)
         }
         ShortcutTile(
             title = "مکان اخیر",
             icon = Icons.Outlined.Schedule,
             code = last?.code,
             value = last?.title ?: "هنوز اتصالی نیست",
-            detail = last?.let { engineDisplayName(it.entry.engine) },
+            detail = last?.let { l -> engineDisplayName(l.entry.engine).takeIf { it != l.title } },
             accentValue = last != null,
             modifier = Modifier.weight(1f),
         ) {
@@ -472,6 +504,9 @@ private fun MapTooltip(location: CurrentLocation, homeIp: String, homeCode: Stri
     val exit = location.exit
     val connected = location.connection == ConnectionState.CONNECTED
     val code = if (connected) location.displayCode else homeCode
+    val context = LocalContext.current
+    val pow by remember(context) { PowEngineStore.get(context) }.settings.collectAsStateWithLifecycle()
+    val warp = connected && SmartLocation.isWarpHomeExit(location.engine, pow.exitMode, code, homeCode)
     val city = if (connected) exit.city.takeIf { location.exitVerified && it.isNotBlank() } else homeCity.takeIf { it.isNotBlank() }
     val ip = when {
         exit.phase == ExitPhase.CHECKING -> "…"
@@ -488,7 +523,7 @@ private fun MapTooltip(location: CurrentLocation, homeIp: String, homeCode: Stri
             .sxClick(onRefresh)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        SText(placeLabel(code, city).ifEmpty { if (connected) "سریع‌ترین مکان" else "مکان شما" }, size = 13.sp, weight = FontWeight.SemiBold)
+        SText(if (warp) SmartLocation.WARP_LABEL else placeLabel(code, city).ifEmpty { if (connected) "سریع‌ترین مکان" else "مکان شما" }, size = 13.sp, weight = FontWeight.SemiBold)
         Spacer(Modifier.height(2.dp))
         SText(if (connected) "IP شما" else "IP فعلی (محافظت نشده)", size = 11.sp, color = sx.textDim)
         SText(ip, size = 14.sp, weight = FontWeight.Bold, color = if (connected) sx.accent else sx.bad, ltr = true, latin = true)

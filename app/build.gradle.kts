@@ -39,8 +39,8 @@ android {
         applicationId = "app.simorgh.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0.1"
+        versionCode = 6
+        versionName = "1.0.2"
 
         buildConfigField("boolean", "TV_MODE", "false")
         buildConfigField(
@@ -77,17 +77,11 @@ android {
             if (releaseSigningAvailable) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            ndk {
-                abiFilters += listOf("arm64-v8a")
-            }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
-            ndk {
-                abiFilters += listOf("arm64-v8a")
-            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -101,10 +95,6 @@ android {
         create("tv") {
             initWith(getByName("debug"))
             buildConfigField("boolean", "TV_MODE", "true")
-            ndk {
-                abiFilters.clear()
-                abiFilters += "armeabi-v7a"
-            }
             matchingFallbacks += listOf("debug")
         }
     }
@@ -135,6 +125,17 @@ android {
         buildConfig = true
     }
 
+    // One APK per ABI (no universal APK): Blackdey-<version>-armeabi-v7a.apk and -arm64-v8a.apk.
+    // The split list also limits the CMake build to these two ABIs.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = false
+        }
+    }
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -154,11 +155,16 @@ android {
     }
 }
 
+/** Per-ABI version codes so each split updates over the previous build: base*10 + 1 (v7a) / + 2 (v8a). */
+val abiVersionSuffix = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2)
+
 android.applicationVariants.configureEach {
     val version = versionName
+    val baseCode = versionCode
     outputs.configureEach {
         val apkOutput = this as com.android.build.gradle.internal.api.ApkVariantOutputImpl
         val abi = apkOutput.getFilter("ABI") ?: "arm64-v8a"
+        apkOutput.versionCodeOverride = baseCode * 10 + (abiVersionSuffix[abi] ?: 0)
         if (gpsMockTest && buildType.name == "debug") {
             apkOutput.outputFileName = "Blackdey-${version}-gps-mock-test-${abi}.apk"
         } else if (buildType.name == "release") {
@@ -172,7 +178,7 @@ tasks.register("copyTvApkNextToDebug") {
     doLast {
         copy {
             from(layout.buildDirectory.dir("outputs/apk/tv")) {
-                include("*.apk")
+                include("*armeabi-v7a*.apk")
                 rename { "app-tv-armeabi-v7a.apk" }
             }
             into(layout.buildDirectory.dir("outputs/apk/debug"))

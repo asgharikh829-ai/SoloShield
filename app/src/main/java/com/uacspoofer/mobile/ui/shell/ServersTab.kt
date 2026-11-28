@@ -974,7 +974,8 @@ private fun ConfigRow(row: FastRow, active: Boolean, actions: RowActions, onClic
                 size = 12.sp, color = sx.textDim,
             )
         }
-        PingPill(row.pingMs, measuring = row.measuring, failed = row.failed && row.pingMs == null)
+        if (row.unsupported) STag("پشتیبانی نمی‌شود", sx.bad)
+        else PingPill(row.pingMs, measuring = row.measuring, failed = row.failed && row.pingMs == null)
         if (!actions.selecting) Box {
             Icon(Icons.Outlined.MoreVert, "مدیریت", tint = sx.textDim, modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).sxClick { menu = true }.padding(6.dp))
             DropdownMenu(menu, { menu = false }) {

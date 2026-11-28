@@ -93,11 +93,13 @@ internal class PowPsiphonClient(
     }
 
     /**
-     * bindService() refuses (returns false) for a moment while the previous session's inner-hop
-     * process is still being torn down; retry a few times before giving up.
+     * bindService() can refuse (returns false) or never connect for a while after the previous
+     * session's inner hop went away; keep trying inside one bounded window instead of failing
+     * the whole connect on the first refusal.
      */
     private suspend fun ensureBound() {
         var attempt = 0
+        val deadline = android.os.SystemClock.elapsedRealtime() + BIND_WINDOW_MS
         while (true) {
             try {
                 bindOnce()
@@ -105,12 +107,11 @@ internal class PowPsiphonClient(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: IllegalStateException) {
-                // Only an immediate refusal is retried; a start timeout already waited long enough.
-                if (error.message?.startsWith("Could not bind") != true) throw error
                 attempt++
-                if (attempt >= BIND_ATTEMPTS) throw error
+                val left = deadline - android.os.SystemClock.elapsedRealtime()
+                if (attempt >= BIND_ATTEMPTS || left <= 0) throw error
                 unbindOnMain()
-                kotlinx.coroutines.delay(BIND_RETRY_DELAY_MS * attempt)
+                kotlinx.coroutines.delay(minOf(BIND_RETRY_DELAY_MS * attempt, left.coerceAtLeast(0)))
             }
         }
     }
@@ -128,6 +129,8 @@ internal class PowPsiphonClient(
                 Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT,
             )
             if (!ok) {
+                // A refused bind may still leave the connection registered; drop it before retrying.
+                runCatching { vpn.unbindService(connection) }
                 waiter.completeExceptionally(IllegalStateException("Could not bind PoW inner hop"))
             }
         }
@@ -251,9 +254,11 @@ internal class PowPsiphonClient(
         Intent().setClassName(vpn.packageName, serviceClass)
 
     companion object {
-        private const val BIND_TIMEOUT_MS = 15_000L
-        private const val BIND_ATTEMPTS = 4
-        private const val BIND_RETRY_DELAY_MS = 750L
+        private const val BIND_TIMEOUT_MS = 10_000L
+        private const val BIND_ATTEMPTS = 8
+        private const val BIND_RETRY_DELAY_MS = 1_000L
+        /** Total time ensureBound() may spend before the connect fails. */
+        private const val BIND_WINDOW_MS = 30_000L
         private const val STOP_TIMEOUT_MS = 8_000L
     }
 }

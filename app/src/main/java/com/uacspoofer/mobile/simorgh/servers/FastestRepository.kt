@@ -48,6 +48,8 @@ data class FastRow(
     val measuring: Boolean = false,
     val failed: Boolean = false,
     val measuredAtMs: Long = 0L,
+    /** Xray refused to build this config (exit 23); it cannot be used. */
+    val unsupported: Boolean = false,
 )
 
 @Immutable
@@ -190,6 +192,7 @@ object FastestRepository {
         val cache = runCatching {
             ProfileLatencyCache(app).snapshot(library?.customProfiles?.map { it.id }?.toHashSet() ?: emptySet())
         }.getOrDefault(emptyMap())
+        val unsupported = runCatching { com.uacspoofer.mobile.mci.XrayUnsupported.all(app) }.getOrDefault(emptySet())
         library?.customProfiles?.forEach { p ->
             val sub = subs.firstOrNull { p.id in it.profileIds }
             val code = p.country.countryCode.orEmpty().uppercase(Locale.ROOT)
@@ -203,6 +206,7 @@ object FastestRepository {
                 profileId = p.id,
                 pingMs = cache[p.id],
                 measuring = measuring,
+                unsupported = p.rawUri.isNotBlank() && com.uacspoofer.mobile.mci.XrayUnsupported.key(p.rawUri) in unsupported,
             )
         }
         if (rubahSignedIn(app)) {

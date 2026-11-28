@@ -166,7 +166,10 @@ class AutoConfigBootstrapper(context: Context) {
         AutoBootstrapStore.stage(AutoStage.TEST, AutoStageState.RUNNING, "0/${ordered.size}")
         val echCache = HashMap<String, String>()
         var droppedLoopback = 0
-        val prepared = ordered.mapNotNull { c ->
+        val knownBad = com.uacspoofer.mobile.mci.XrayUnsupported.all(appContext)
+        val skippedBad = ordered.count { com.uacspoofer.mobile.mci.XrayUnsupported.key(it.uri) in knownBad }
+        if (skippedBad > 0) log("AUTO skipped $skippedBad config(s) Xray cannot build")
+        val prepared = ordered.filterNot { com.uacspoofer.mobile.mci.XrayUnsupported.key(it.uri) in knownBad }.mapNotNull { c ->
             val testUri = withEchKey(c.uri, snapshot, systemDns, echCache)
             runCatching {
                 val profile = ProfileUriParser.parse(testUri)
@@ -369,8 +372,21 @@ class AutoConfigBootstrapper(context: Context) {
         try {
             val started = runCatching { core.startBatch(routes, batch.first().profile, logLevel = BATCH_LOG_LEVEL) }
             if (started.isFailure) {
-                log("AUTO batch of ${batch.size} failed to start: ${started.exceptionOrNull()?.message}")
+                val message = started.exceptionOrNull()?.message
+                log("AUTO batch of ${batch.size} failed to start: $message")
                 runCatching { core.stop() }
+                // Xray names the one outbound it could not build: drop just that config and retry
+                // the rest, instead of losing the whole batch (or halving it blindly).
+                val badIndex = com.uacspoofer.mobile.mci.XrayUnsupported.badRouteTag(message)
+                    ?.let { tag -> routes.indexOfFirst { it.tag == tag } } ?: -1
+                if (badIndex >= 0) {
+                    val bad = batch[badIndex]
+                    com.uacspoofer.mobile.mci.XrayUnsupported.mark(appContext, bad.candidate.uri)
+                    log("AUTO dropped unsupported config ${PatternihaList.displayName(bad.candidate.uri)} (Xray cannot build it)")
+                    onTested()
+                    val rest = batch.filterIndexed { i, _ -> i != badIndex }
+                    return testBatch(rest, settings, depth, onTested)
+                }
                 if (depth >= 2 || batch.size <= 2) {
                     batch.forEach { onTested() }
                     return emptyList()

@@ -236,6 +236,7 @@ internal fun SField(
     ltr: Boolean = false,
     number: Boolean = false,
     minHeight: Dp = 48.dp,
+    password: Boolean = false,
 ) {
     val sx = LocalSx.current
     val shape = RoundedCornerShape(14.dp)
@@ -251,7 +252,12 @@ internal fun SField(
             value = value,
             onValueChange = onChange,
             singleLine = singleLine,
-            keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+            keyboardOptions = when {
+                password -> KeyboardOptions(keyboardType = KeyboardType.Password)
+                number -> KeyboardOptions(keyboardType = KeyboardType.Number)
+                else -> KeyboardOptions.Default
+            },
+            visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             textStyle = TextStyle(
                 fontFamily = if (ltr) androidx.compose.ui.text.font.FontFamily.Monospace else Vazir,
                 fontSize = 14.sp * sx.textScale,

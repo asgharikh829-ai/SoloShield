@@ -34,6 +34,16 @@ internal fun variantFromPackedAbis(
     }
 }
 
+/**
+ * The APK this device should get from a release: Blackdey publishes one APK per ABI
+ * (armeabi-v7a and arm64-v8a). 64-bit ARM devices get arm64-v8a, 32-bit ARM devices armeabi-v7a.
+ */
+internal fun deviceApkVariant(supportedAbis: Array<String>): String = when {
+    APK_VARIANT_ARM64 in supportedAbis -> APK_VARIANT_ARM64
+    APK_VARIANT_ARMEABI_V7A in supportedAbis -> APK_VARIANT_ARMEABI_V7A
+    else -> supportedAbis.firstOrNull { it in KNOWN_APK_ABIS } ?: APK_VARIANT_ARM64
+}
+
 internal fun abisPackedInApk(apkPath: String): Set<String> {
     val found = linkedSetOf<String>()
     ZipFile(apkPath).use { zip ->
@@ -76,10 +86,11 @@ internal fun selectReleaseApk(
     assets: List<ReleaseApkAsset>,
     installedVariant: String,
 ): ReleaseApkAsset? {
-    val variantsToTry = if (installedVariant == APK_VARIANT_TV) {
-        listOf(APK_VARIANT_TV, APK_VARIANT_ARMEABI_V7A)
-    } else {
-        listOf(installedVariant)
+    val variantsToTry = when (installedVariant) {
+        APK_VARIANT_TV -> listOf(APK_VARIANT_TV, APK_VARIANT_ARMEABI_V7A)
+        // A 64-bit ARM device also runs the 32-bit APK when a release only carries that one.
+        APK_VARIANT_ARM64 -> listOf(APK_VARIANT_ARM64, APK_VARIANT_ARMEABI_V7A)
+        else -> listOf(installedVariant)
     }
     for (variant in variantsToTry) {
         val best = assets.mapNotNull { asset ->

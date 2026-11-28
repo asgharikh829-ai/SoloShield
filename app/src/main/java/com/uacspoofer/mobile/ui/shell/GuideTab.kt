@@ -64,7 +64,7 @@ internal val GUIDE: List<GuideSection> = listOf(
             GuideItem("Cloudflare WARP و Psiphon", "بدون نیاز به کانفیگ. WARP تونل WireGuard/MASQUE کلودفلر است و Psiphon شبکه‌ی مقاوم Psiphon. «Psiphon + WARP» دو لایه است: کندتر اما در فیلترینگ سنگین پایدارتر.", "تنظیمات WARP و Psiphon" to Route.POW_SETTINGS),
             GuideItem("Firefox VPN", "با حساب فایرفاکس خودتان وارد می‌شوید (هیچ حساب مشترکی در برنامه نیست). بعد از ورود، کشورهای موزیلا با پینگ واقعی در فهرست مکان‌ها می‌آیند.", "Firefox VPN" to Route.FIREFOX),
             GuideItem("Tor + WebTunnel", "مسیر چندلایه‌ی Tor از روی پل‌های WebTunnel. بیشترین ناشناسی را دارد ولی کندتر است؛ کشور خروجی را می‌شود انتخاب کرد.", "تنظیمات Tor" to Route.TOR_SETTINGS),
-            GuideItem("Windscribe", "با حساب رایگان Windscribe خودتان (۱۰ گیگ در ماه) داخل برنامه وارد شوید، برای مکان‌های رایگان کانفیگ بسازید؛ ضد سانسور ایران (Junk Packets) پیش‌فرض روشن است.", "Windscribe" to Route.WIREGUARD),
+            GuideItem("Windscribe", "با حساب رایگان Windscribe خودتان (۱۰ گیگ در ماه) با نام کاربری و رمز داخل برنامه وارد شوید؛ مکان‌های رایگان خودکار اضافه می‌شوند. ضد سانسور ایران (Junk Packets) اختیاری است و پیش‌فرض خاموش.", "Windscribe" to Route.WIREGUARD),
             GuideItem("Direct", "بدون سرور: فقط بسته‌ها طوری فرستاده می‌شوند که فیلتر (DPI) آن‌ها را نشناسد. IP شما عوض نمی‌شود.", "تنظیمات Direct" to Route.DIRECT_SETTINGS),
         ),
     ),

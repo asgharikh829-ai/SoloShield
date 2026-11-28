@@ -59,6 +59,20 @@ private const val CMD_CAN_LINK_ACCOUNT = "fxaccounts:can_link_account"
 private const val CMD_LOGIN = "fxaccounts:login"
 private val SESSION_TOKEN_HEX = Regex("^[0-9a-f]{64}$")
 
+/**
+ * Mozilla's pages (and the Fastly "Client Challenge" in front of them) follow
+ * prefers-color-scheme. In the app's dark theme the challenge page is an empty #1b1b1f page
+ * while its script runs, which looked like a black screen. Force their light theme.
+ */
+internal const val FORCE_LIGHT_JS =
+    "(function(){try{var r=document.documentElement;if(r){r.setAttribute('data-theme','light');r.style.colorScheme='light';}}catch(e){}})();"
+
+/** True when the page is Fastly's bot check in front of accounts.firefox.com. */
+internal fun isFastlyChallengeTitle(title: String?): Boolean = title?.trim()?.equals("Client Challenge", ignoreCase = true) == true
+
+/** How long the challenge may run with the Firefox user agent before retrying with the WebView's own. */
+internal const val CHALLENGE_UA_FALLBACK_MS = 12_000L
+
 private fun isMozillaAccountsHost(host: String?): Boolean {
     val h = host?.lowercase() ?: return false
     return h == "accounts.firefox.com" || h.endsWith(".firefox.com")
@@ -150,6 +164,12 @@ internal fun FoxySignInScreen(
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
+    var challenge by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    val loadFailText = homeText(
+        "Mozilla's sign-in page did not load (%s). Check the connection and go back to retry.",
+        "صفحه‌ی ورود موزیلا باز نشد (%s). اینترنت را بررسی کنید یا شبکه را عوض کنید و دوباره وارد شوید.",
+    )
     val currentOnSession by rememberUpdatedState(onSessionCaptured)
     val currentOnCancel by rememberUpdatedState(onCancel)
     val currentOnUrl by rememberUpdatedState(onUrl)
@@ -213,8 +233,40 @@ internal fun FoxySignInScreen(
                 factory = { context ->
                     WebView(context).apply {
                         webView = this
+                        // White, not the app's dark shell: a page that has not painted yet is never a black void.
+                        setBackgroundColor(android.graphics.Color.WHITE)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.mediaPlaybackRequiresUserGesture = true
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        if (android.os.Build.VERSION.SDK_INT >= 33) {
+                            runCatching { settings.isAlgorithmicDarkeningAllowed = false }
+                        } else if (android.os.Build.VERSION.SDK_INT >= 29) {
+                            @Suppress("DEPRECATION")
+                            runCatching { settings.forceDark = android.webkit.WebSettings.FORCE_DARK_OFF }
+                        }
+                        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                        var usingDefaultUa = false
+                        fun checkChallenge(view: WebView, retry: Boolean) {
+                            runCatching {
+                                view.evaluateJavascript("document.title") { raw ->
+                                    val title = raw?.trim('"').orEmpty()
+                                    val inChallenge = isFastlyChallengeTitle(title)
+                                    challenge = inChallenge
+                                    if (inChallenge && retry && !usingDefaultUa) {
+                                        // Fastly compares the user agent with the browser it sees; a Firefox UA on
+                                        // Android's Chromium WebView can keep the check spinning. Retry honestly.
+                                        usingDefaultUa = true
+                                        runCatching {
+                                            view.settings.userAgentString = android.webkit.WebSettings.getDefaultUserAgent(view.context)
+                                            view.reload()
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
                         settings.allowFileAccess = false
@@ -244,13 +296,30 @@ internal fun FoxySignInScreen(
                             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
                                 if (url != null && currentOnUrl?.invoke(url) == true) { runCatching { view.stopLoading() }; return }
+                                loadError = null
                                 runCatching { view.evaluateJavascript(WEBCHANNEL_HOOK_JS, null) }
+                                runCatching { view.evaluateJavascript(FORCE_LIGHT_JS, null) }
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                error: android.webkit.WebResourceError,
+                            ) {
+                                super.onReceivedError(view, request, error)
+                                if (request.isForMainFrame) {
+                                    loadError = loadFailText.replace("%s", error.description?.toString().orEmpty())
+                                }
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 super.onPageFinished(view, url)
                                 runCatching { CookieManager.getInstance().flush() }
                                 runCatching { view.evaluateJavascript(WEBCHANNEL_HOOK_JS, null) }
+                                runCatching { view.evaluateJavascript(FORCE_LIGHT_JS, null) }
+                                checkChallenge(view, retry = false)
+                                handler.removeCallbacksAndMessages(null)
+                                handler.postDelayed({ if (webView === view) checkChallenge(view, retry = true) }, CHALLENGE_UA_FALLBACK_MS)
                             }
                         }
                         webChromeClient = object : WebChromeClient() {
@@ -261,7 +330,7 @@ internal fun FoxySignInScreen(
                         loadUrl(startUrl)
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().background(Color.White),
                 onRelease = { view ->
                     webView = null
                     runCatching {
@@ -271,6 +340,17 @@ internal fun FoxySignInScreen(
                     }
                 },
             )
+            if (challenge || loadError != null) {
+                Text(
+                    loadError ?: homeText(
+                        "Mozilla is checking the browser (security check). This takes a few seconds…",
+                        "موزیلا در حال بررسی امنیتی مرورگر است؛ چند ثانیه صبر کنید…",
+                    ),
+                    color = if (loadError != null) UacColors.ErrorRed else Color(0xFF3A424A),
+                    fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xFFF4F6F8)).padding(16.dp),
+                )
+            }
         }
     }
 }

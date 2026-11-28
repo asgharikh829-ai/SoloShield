@@ -65,6 +65,15 @@ class WgTunnelStore private constructor(context: Context) {
         )
     }
 
+    /** Replace the tunnels whose id starts with [prefix] (an account refresh); the rest stay. */
+    @Synchronized
+    fun replaceIdPrefix(prefix: String, items: List<WgTunnel>) = change { lib ->
+        val others = lib.tunnels.filterNot { it.id.startsWith(prefix) }
+        val all = (others + items).take(MAX_TUNNELS)
+        val ids = all.map { it.id }.toSet()
+        lib.copy(tunnels = all, selectedId = lib.selectedId?.takeIf { it in ids }, results = lib.results.filterKeys { it in ids })
+    }
+
     @Synchronized
     fun delete(ids: Set<String>) = change { lib ->
         lib.copy(

@@ -32,6 +32,8 @@ class MciXrayCore(
     private val lifecycleMutex = Mutex()
     private val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var process: Process? = null
+    /** Outbound tag Xray refused to build during the current start, from its log. */
+    @Volatile private var badOutboundTag: String? = null
     private var logJob: Job? = null
 
     suspend fun start(
@@ -41,12 +43,18 @@ class MciXrayCore(
         runtimeOptions: MciXrayRuntimeOptions = MciXrayRuntimeOptions.DEFAULT,
     ): XrayStartupTiming = lifecycleMutex.withLock {
         stopLocked()
-        startLocked(
-            label = "${edge.role} route",
-            configName = "xray-mci-${settings.socksPort}.json",
-            configText = buildConfig(edge, settings, profile, runtimeOptions),
-            listeners = listOf(settings.socksAddress to settings.socksPort),
-        )
+        try {
+            startLocked(
+                label = "${edge.role} route",
+                configName = "xray-mci-${settings.socksPort}.json",
+                configText = buildConfig(edge, settings, profile, runtimeOptions),
+                listeners = listOf(settings.socksAddress to settings.socksPort),
+            )
+        } catch (error: IllegalStateException) {
+            // A single config Xray cannot build: remember it so the list shows it as unsupported.
+            if (error.message?.contains("[bad outbound") == true) XrayUnsupported.mark(context, profile.rawUri)
+            throw error
+        }
     }
 
     suspend fun startBatch(
@@ -97,11 +105,13 @@ class MciXrayCore(
             .start()
         val coreStartupMs = SystemClock.elapsedRealtime() - coreStarted
         process = started
+        badOutboundTag = null
         logJob = logScope.launch {
             runCatching {
                 started.inputStream.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
                         Log.i(TAG, "XRAY $line")
+                        XrayUnsupported.tagFromXrayLine(line)?.let { badOutboundTag = it }
                         AppLogRepository.info(LogSource.XRAY, line)
                     }
                 }
@@ -112,7 +122,12 @@ class MciXrayCore(
         return try {
             withTimeout(XRAY_START_TIMEOUT_MS) {
                 while (true) {
-                    check(isAlive(started)) { "Xray exited with code ${started.exitValue()}" }
+                    if (!isAlive(started)) {
+                        // Let the log reader catch the reason line before reporting.
+                        withTimeoutOrNull(600L) { logJob?.join() }
+                        val bad = badOutboundTag?.let { " [bad outbound $it]" }.orEmpty()
+                        throw IllegalStateException("Xray exited with code ${started.exitValue()}$bad")
+                    }
                     if (listeners.all { (address, port) -> isSocksReady(address, port) }) break
                     delay(READY_POLL_MS)
                 }

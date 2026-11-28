@@ -103,6 +103,8 @@ object AutoConnector {
         val plan = store.snapshot().plan(netKey)
             // An engine with nothing to run (no WireGuard tunnel added yet) is not an attempt.
             .filterNot { it == EngineMode.WIREGUARD && WgTunnelStore.get(app).snapshot().tunnels.isEmpty() }
+            // Firefox VPN needs a signed-in account; without one the attempt fails at once.
+            .filterNot { it == EngineMode.FOXY_FIREFOX && !runCatching { com.uacspoofer.mobile.engine.foxy.FoxyAccount.get(app).hasStoredSession() }.getOrDefault(false) }
             .ifEmpty { listOf(EngineModeStore.get(app).snapshot()) }
         job = scope.launch {
             val engines = EngineModeStore.get(app)

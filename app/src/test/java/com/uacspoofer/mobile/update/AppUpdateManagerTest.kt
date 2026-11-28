@@ -157,6 +157,18 @@ class ReleaseApkSelectorTest {
         assertNull(packedAbiFromZipEntry("lib/unknown/libfoo.so"))
     }
 
+    @Test
+    fun deviceGetsTheApkForItsAbis() {
+        assertEquals(APK_VARIANT_ARM64, deviceApkVariant(arrayOf("arm64-v8a", "armeabi-v7a", "armeabi")))
+        assertEquals(APK_VARIANT_ARMEABI_V7A, deviceApkVariant(arrayOf("armeabi-v7a", "armeabi")))
+        val release = listOf(asset("Blackdey-1.0.2-armeabi-v7a.apk"), asset("Blackdey-1.0.2-arm64-v8a.apk"))
+        assertEquals("Blackdey-1.0.2-arm64-v8a.apk", selectReleaseApk(release, deviceApkVariant(arrayOf("arm64-v8a", "armeabi-v7a")))?.name)
+        assertEquals("Blackdey-1.0.2-armeabi-v7a.apk", selectReleaseApk(release, deviceApkVariant(arrayOf("armeabi-v7a", "armeabi")))?.name)
+        // Only the 32-bit APK published: a 64-bit ARM phone still updates.
+        assertEquals("Blackdey-1.0.2-armeabi-v7a.apk", selectReleaseApk(release.take(1), APK_VARIANT_ARM64)?.name)
+        assertEquals("Blackdey-1.0.2-armeabi-v7a.apk", blackdeyApkName("1.0.2", APK_VARIANT_ARMEABI_V7A))
+    }
+
     private fun asset(name: String) = ReleaseApkAsset(
         name = name,
         url = "https://github.com/luciferee6ih/blackdey/releases/download/2.0.5/$name",

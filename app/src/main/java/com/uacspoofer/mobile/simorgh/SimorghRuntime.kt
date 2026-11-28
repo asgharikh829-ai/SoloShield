@@ -54,6 +54,18 @@ object SimorghRuntime {
             serviceAlive = { ServiceProbe.vpnServiceAlive(app) },
             autoRunning = { com.uacspoofer.mobile.simorgh.auto.AutoConnector.running() },
         )
+        // Session timer: restore the start of a session that is still running, then mirror it to disk.
+        runCatching {
+            val since = com.uacspoofer.mobile.core.SessionStartStore.restorable(
+                com.uacspoofer.mobile.core.SessionStartStore.read(app),
+                System.currentTimeMillis(),
+                ServiceProbe.vpnServiceAlive(app),
+            )
+            if (since > 0L) ConnectionStateStore.restoreConnectedSince(since)
+        }
+        scope.launch {
+            ConnectionStateStore.connectedSinceMs.drop(1).collect { com.uacspoofer.mobile.core.SessionStartStore.write(app, it) }
+        }
         scope.launch {
             runCatching { ExitIpChecker.loadHome(app) }
             LocationState.start(app, scope)

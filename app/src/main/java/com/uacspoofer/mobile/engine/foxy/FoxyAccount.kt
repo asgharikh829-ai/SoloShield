@@ -42,16 +42,49 @@ class FoxyAccount private constructor(context: Context) {
 
     fun loginUrl(): String = auth.getBrowserLoginUrl()
 
+    @Volatile private var pendingSession: String? = null
+    private val mutableAwaitingCode = MutableStateFlow(false)
+
+    /** True while a captured sign-in waits for Mozilla's email (or 2FA) confirmation. */
+    val awaitingCode: StateFlow<Boolean> = mutableAwaitingCode.asStateFlow()
+
+    /** Sends the emailed 6-digit code for the sign-in in progress (native fallback to Mozilla's page). */
+    suspend fun submitEmailCode(code: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val token = pendingSession ?: return@withContext Result.failure(FxaApiError("No sign-in is waiting for a code", null, 400))
+        try {
+            withTimeout(60_000L) { auth.verifySessionCode(token, code) }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.w("FoxyAccount", "email code refused: ${e.javaClass.simpleName} ${(e as? FxaApiError)?.errno ?: ""}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resendEmailCode(): Result<Unit> = withContext(Dispatchers.IO) {
+        val token = pendingSession ?: return@withContext Result.failure(FxaApiError("No sign-in is waiting for a code", null, 400))
+        runCatching { withTimeout(30_000L) { auth.resendSessionCode(token) } }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
     fun hasStoredSession(): Boolean = runCatching { tokenStore.hasStoredSession() }.getOrDefault(false)
 
     /** Called from the WebView bridge once Mozilla hands over a session token. */
     suspend fun completeSignIn(sessionToken: String): Result<Unit> = withContext(Dispatchers.IO) {
+        AppLogger.i("FoxyAccount", "sign-in: session captured from Mozilla's page")
+        pendingSession = sessionToken.trim().lowercase()
+        mutableAwaitingCode.value = true
         val result = try {
             // Covers email confirmation codes / 2FA: completeLogin polls up to ~5 minutes.
             withTimeout(6 * 60_000L) { auth.completeBrowserLogin(sessionToken) }
         } catch (timeout: TimeoutCancellationException) {
             Result.failure(FxaApiError("Sign-in verification timed out", null, 408))
+        } finally {
+            mutableAwaitingCode.value = false
+            pendingSession = null
         }
+        AppLogger.i("FoxyAccount", "sign-in: ${if (result.isSuccess) "done" else "failed (${result.exceptionOrNull()?.javaClass?.simpleName})"}")
         if (result.isSuccess) {
             refreshProfile()
         }
@@ -64,6 +97,7 @@ class FoxyAccount private constructor(context: Context) {
             mutable.value = FoxyAccountStatus(FoxyAccountState.SIGNED_OUT)
             return@withContext
         }
+        runCatching { MozillaReach.prepare() }
         val session = withTimeoutOrNull(30_000L) {
             runCatching { auth.restoreSession() }.getOrDefault(SessionStatus.UNREACHABLE)
         } ?: SessionStatus.UNREACHABLE
@@ -164,6 +198,8 @@ object FoxyErrors {
             error is FastlyBlockedException -> "سد ضدربات موزیلا درخواست را رد کرد (۴۰۶). شبکه را عوض کن (وای‌فای / دیتا) و دوباره امتحان کن."
             error is TokenInvalidError -> "موزیلا اجازه‌ی VPN را به این حساب نداد. ممکن است در کشور تو یا برای این حساب فعال نباشد."
             error is FxaRefreshFailure && error.permanent -> "نشست حساب منقضی شده. دوباره وارد شو."
+            error is FxaApiError && (error.errno == 183 || error.errno == 105) -> "کد تأیید ایمیل درست نیست یا منقضی شده. کد تازه را از ایمیلت وارد کن (یا «ارسال دوباره‌ی کد» را بزن)."
+            error is FxaApiError && error.errno == 114 -> "تلاش زیاد بود؛ موزیلا موقتاً ورود را محدود کرده. چند دقیقه بعد دوباره امتحان کن."
             error is FxaApiError && error.isUnconfirmedSession -> "ورود هنوز تأیید نشده. کد ارسال‌شده به ایمیلت را در صفحه وارد کن."
             error is FxaApiError && error.statusCode == 408 -> "تأیید ورود طول کشید. دوباره امتحان کن."
             error is FxaApiError && (error.errno == 103 || message.contains("password", true)) -> "رمز عبور اشتباه است."

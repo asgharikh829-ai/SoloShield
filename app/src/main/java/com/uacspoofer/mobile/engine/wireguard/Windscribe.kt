@@ -85,6 +85,7 @@ object Windscribe {
     /** Step 1: ask for a login token (and maybe a captcha). Step 2 is [login] with that token. */
     suspend fun begin(context: Context, username: String, password: String, code2fa: String): LoginResult = io(context) { c ->
         if (username.isBlank() || password.isEmpty()) return@io LoginResult.Failed("نام کاربری و رمز را وارد کنید.")
+        log("sign-in step 1: AuthToken/login")
         val token = when (val a = c.call(WsApi.authToken(username))) {
             is WsApi.Answer.Data -> (a.data as? JSONObject)?.let(WsApi::parseAuthToken)
             is WsApi.Answer.Error -> {
@@ -93,6 +94,7 @@ object Windscribe {
                 null // older accounts/servers: sign in without a token
             }
         }
+        log("sign-in step 1 result: token=${token != null} captcha=${when { token?.asciiCaptcha != null -> "text"; token?.puzzleCaptcha == true -> "puzzle"; else -> "none" }}")
         when {
             token?.asciiCaptcha != null -> LoginResult.Captcha(token.asciiCaptcha, token.token)
             token?.puzzleCaptcha == true -> LoginResult.Failed("Windscribe کپچای تصویری خواست که این برنامه پشتیبانی نمی‌کند؛ چند دقیقه بعد دوباره امتحان کنید.")
@@ -105,7 +107,9 @@ object Windscribe {
 
     private fun loginWith(
         context: Context, c: WsClient, username: String, password: String, code2fa: String, token: String, answer: String,
-    ): LoginResult = when (val a = c.call(WsApi.login(username, password, code2fa, token, answer))) {
+    ): LoginResult = when (val a = c.call(WsApi.login(username, password, code2fa, token, answer).also {
+        log("sign-in step 2: Session (captcha=${answer.isNotEmpty()}, 2fa=${code2fa.isNotBlank()})")
+    })) {
         is WsApi.Answer.Error -> {
             log("sign-in refused (${a.code})")
             when (a.code) {
@@ -244,8 +248,11 @@ object Windscribe {
 
     private fun transport(proxy: Proxy): WsClient.Transport {
         val client = if (proxy == Proxy.NO_PROXY) http else http.newBuilder().proxy(proxy).build()
+        // Domain fronting needs the real API host in the Host header. OkHttp's HTTP/2 codec drops a
+        // custom Host and sends the URL's host as :authority, so fronted calls use HTTP/1.1.
+        val h1 = client.newBuilder().protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build()
         return WsClient.Transport { h, accept ->
-            val b = Request.Builder().url(h.url).header("User-Agent", "okhttp/4.12.0")
+            val b = Request.Builder().url(h.url).header("User-Agent", WsApi.USER_AGENT)
             h.hostHeader?.let { b.header("Host", it) }
             h.bearer?.let { b.header("Authorization", "Bearer $it") }
             accept?.let { b.header("Accept", it) }
@@ -256,7 +263,7 @@ object Windscribe {
                 "DELETE" -> b.delete()
                 else -> b.get()
             }
-            client.newCall(b.build()).execute().use { r -> r.code to (r.body?.string().orEmpty().take(4 * 1024 * 1024)) }
+            (if (h.hostHeader != null) h1 else client).newCall(b.build()).execute().use { r -> r.code to (r.body?.string().orEmpty().take(4 * 1024 * 1024)) }
         }
     }
 
@@ -270,22 +277,32 @@ object Windscribe {
         fun client(proxy: Proxy) = WsClient(transport(proxy), preferred = saved, onWorking = { id ->
             log("API route: ${id.substringBefore(':')}")
             account(app)?.let { a -> runCatching { save(app, a.copy(route = id)) } }
-        })
+        }, onAttempt = { line -> log(line) })
         try {
             block(client(Proxy.NO_PROXY))
         } catch (e: WsUnreachable) {
+            log("all direct routes failed: ${e.message.orEmpty().take(120)}")
             if (ConnectionStateStore.state.value != ConnectionState.CONNECTED) throw e
             log("direct failed; retrying through the tunnel")
             val (h, p) = LivePing.socksEndpoint(app)
             block(client(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(h, p))))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("failed: ${e.javaClass.simpleName} ${e.message.orEmpty().take(120)}")
+            throw e
         }
     }
 
     /** Persian message for anything thrown by the calls above. */
     fun messageFor(e: Throwable): String = when (e) {
         is WsUnreachable -> WsApi.UNREACHABLE_FA
-        is IOException -> "پاسخ Windscribe خوانده نشد؛ دوباره امتحان کنید."
-        else -> "خطای غیرمنتظره در Windscribe؛ دوباره امتحان کنید."
+        is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "زمان پاسخ Windscribe تمام شد؛ شبکه کند است یا مسدود. دوباره امتحان کنید."
+        is java.net.UnknownHostException -> "نام سرور Windscribe پیدا نشد (DNS)؛ اینترنت را بررسی کنید."
+        is javax.net.ssl.SSLException -> "اتصال امن به Windscribe برقرار نشد (${e.javaClass.simpleName})؛ شبکه را عوض کنید."
+        is IOException -> "پاسخ Windscribe خوانده نشد (${e.message.orEmpty().take(60)})؛ دوباره امتحان کنید."
+        is org.json.JSONException, is ClassCastException -> "پاسخ Windscribe قالب غیرمنتظره داشت؛ دوباره امتحان کنید."
+        else -> "خطای غیرمنتظره در Windscribe (${e.javaClass.simpleName})؛ دوباره امتحان کنید."
     }
 
     /** Steps only: never a password, token, key or username. */

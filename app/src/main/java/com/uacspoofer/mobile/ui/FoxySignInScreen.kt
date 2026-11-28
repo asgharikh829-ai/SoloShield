@@ -40,6 +40,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.uacspoofer.mobile.engine.foxy.FirefoxAccountHeaders
+import com.uacspoofer.mobile.engine.foxy.FoxyAccount
+import com.uacspoofer.mobile.engine.foxy.FoxyErrors
+import com.uacspoofer.mobile.engine.foxy.MozillaReach
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.launch
 import com.uacspoofer.mobile.ui.theme.UacColors
 import java.lang.ref.WeakReference
 import org.json.JSONObject
@@ -163,6 +176,38 @@ internal fun FoxySignInScreen(
     onUrl: ((String) -> Boolean)? = null,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val foxyAccount = remember(context) { FoxyAccount.get(context) }
+    val awaitingCode by foxyAccount.awaitingCode.collectAsState()
+    var codeText by remember { mutableStateOf("") }
+    var codeBusy by remember { mutableStateOf(false) }
+    var codeMessage by remember { mutableStateOf<String?>(null) }
+    // Direct, or through the loopback split-ClientHello relay when Mozilla resets plain TLS.
+    var reachReady by remember { mutableStateOf(false) }
+    var reachNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val mode = runCatching { MozillaReach.prepare(force = true) }.getOrDefault(MozillaReach.Mode.DIRECT)
+        val port = MozillaReach.relayPort()
+        if (port != null) {
+            val applied = WebViewReach.apply(port)
+            reachNote = if (applied) "اتصال به موزیلا از راه ضدفیلتر (${mode.fa})" else null
+            com.uacspoofer.mobile.logging.AppLogRepository.info(
+                com.uacspoofer.mobile.logging.LogSource.SERVICE,
+                "[FOXY] sign-in page via relay mode=${mode.id} webviewProxy=$applied",
+            )
+        } else {
+            com.uacspoofer.mobile.logging.AppLogRepository.info(
+                com.uacspoofer.mobile.logging.LogSource.SERVICE, "[FOXY] sign-in page direct",
+            )
+        }
+        reachReady = true
+    }
+    DisposableEffect(Unit) { onDispose { WebViewReach.clear() } }
+    LaunchedEffect(reachReady, webView) {
+        val view = webView
+        if (reachReady && view != null && view.url == null) view.loadUrl(startUrl)
+    }
     var progress by remember { mutableIntStateOf(0) }
     var challenge by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -218,6 +263,44 @@ internal fun FoxySignInScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             } else {
                 LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        reachNote?.let {
+            Text(it, color = UacColors.TextSecondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
+        }
+        if (awaitingCode) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text(
+                    "اگر موزیلا کد تأیید به ایمیلت فرستاد، آن را در صفحه‌ی موزیلا یا همین‌جا وارد کن.",
+                    color = UacColors.TextSecondary, fontSize = 12.sp,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = codeText,
+                        onValueChange = { v -> codeText = v.filter { it.isDigit() }.take(8) },
+                        label = { Text("کد تأیید ایمیل") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        enabled = !codeBusy && codeText.length >= 6,
+                        onClick = {
+                            codeBusy = true; codeMessage = null
+                            scope.launch {
+                                val r = foxyAccount.submitEmailCode(codeText)
+                                codeBusy = false
+                                codeMessage = r.fold({ "کد پذیرفته شد؛ ورود در حال تکمیل است…" }, { FoxyErrors.persian(it) })
+                            }
+                        },
+                    ) { Text(if (codeBusy) "…" else "تأیید") }
+                }
+                TextButton(enabled = !codeBusy, onClick = {
+                    scope.launch {
+                        codeMessage = foxyAccount.resendEmailCode().fold({ "کد تازه به ایمیلت فرستاده شد." }, { FoxyErrors.persian(it) })
+                    }
+                }) { Text("ارسال دوباره‌ی کد", fontSize = 12.sp) }
+                codeMessage?.let { Text(it, color = UacColors.TextSecondary, fontSize = 12.sp) }
             }
         }
         if (!message.isNullOrBlank()) {
@@ -327,7 +410,7 @@ internal fun FoxySignInScreen(
                                 progress = newProgress
                             }
                         }
-                        loadUrl(startUrl)
+                        // Loaded once MozillaReach has picked direct or the relay (LaunchedEffect above).
                     }
                 },
                 modifier = Modifier.fillMaxSize().background(Color.White),
@@ -350,6 +433,31 @@ internal fun FoxySignInScreen(
                     fontSize = 13.sp,
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xFFF4F6F8)).padding(16.dp),
                 )
+            }
+        }
+    }
+}
+/** WebView proxy override (androidx.webkit) for the Mozilla sign-in page; relay first, then direct. */
+internal object WebViewReach {
+    @Volatile private var active = false
+
+    fun apply(port: Int): Boolean = runCatching {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) return false
+        val config = androidx.webkit.ProxyConfig.Builder()
+            .addProxyRule("127.0.0.1:$port")
+            .addDirect() // the relay failing must never strand the page
+            .build()
+        androidx.webkit.ProxyController.getInstance().setProxyOverride(config, { it.run() }, {})
+        active = true
+        true
+    }.getOrDefault(false)
+
+    fun clear() {
+        if (!active) return
+        active = false
+        runCatching {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                androidx.webkit.ProxyController.getInstance().clearProxyOverride({ it.run() }, {})
             }
         }
     }

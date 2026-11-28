@@ -198,6 +198,8 @@ object ControlPlaneHttp {
         OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cookieJar(cookieJar)
+            // Direct unless Mozilla is only reachable with a split ClientHello (MozillaReach).
+            .proxySelector(MozillaReach.proxySelector)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS)

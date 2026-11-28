@@ -111,6 +111,8 @@ object MozillaWg {
 
     /** The one-time code from the page Guardian redirects to after sign-in, or null. */
     fun codeFromRedirect(url: String?): String? {
+        // Mozilla's Android flow ends at the app deep link (mozilla-vpn://login/success?code=…).
+        MozillaBrowserLogin.codeFromDeepLink(url)?.let { return it }
         val u = runCatching { java.net.URI(url ?: return null) }.getOrNull() ?: return null
         val host = u.host?.lowercase(Locale.ROOT) ?: return null
         if (host != "vpn.mozilla.org" && !host.endsWith(".vpn.mozilla.org")) return null

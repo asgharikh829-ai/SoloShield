@@ -71,6 +71,10 @@ fun clock(seconds: Long): String {
     return String.format(Locale.US, "%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
 }
 
+/** Home timer text for a session that started at [startMs] (0 = none). Never negative. */
+fun sessionClockText(startMs: Long, nowMs: Long): String =
+    if (startMs > 0) clock(((nowMs - startMs) / 1000).coerceAtLeast(0)) else "00:00:00"
+
 /** Persian weekday initial of an epoch day: ش ی د س چ پ ج. */
 fun weekdayFa(epochDay: Long): String = when (LocalDate.ofEpochDay(epochDay).dayOfWeek.value) {
     6 -> "ش"; 7 -> "ی"; 1 -> "د"; 2 -> "س"; 3 -> "چ"; 4 -> "پ"; else -> "ج"

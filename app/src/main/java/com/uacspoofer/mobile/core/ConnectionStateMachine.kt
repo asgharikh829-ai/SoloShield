@@ -15,6 +15,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * any --markDisconnected--> DISCONNECTED
  * ```
  * Every transition also bumps [enteredAtMs] so watchdogs can tell how long a busy state lasted.
+ *
+ * [connectedSinceMs] is the wall time the *session* first reached CONNECTED. It survives the
+ * engine-internal CONNECTED -> CONNECTING -> CONNECTED moves (network restore, health-check
+ * reconnect, country/engine switch while on, PoW republish) and is cleared only when the session
+ * really ends: DISCONNECTING (user stop), DISCONNECTED or ERROR. The home timer reads it, so the
+ * clock no longer restarts at 00:00:00 when a screen is left and re-entered.
  */
 class ConnectionStateMachine(
     initial: ConnectionState = ConnectionState.DISCONNECTED,
@@ -23,13 +29,48 @@ class ConnectionStateMachine(
     private val mutableState = MutableStateFlow(initial)
     val state: StateFlow<ConnectionState> = mutableState.asStateFlow()
 
+    private val mutableConnectedSince = MutableStateFlow(0L)
+
+    /** Wall time the running session first connected, or 0 when there is no session. */
+    val connectedSinceMs: StateFlow<Long> = mutableConnectedSince.asStateFlow()
+
+    /** A start time saved before the process died; used once if the same session comes back up. */
+    @Volatile private var restoredSinceMs: Long = 0L
+
     /** Wall time of the last state change. */
     @Volatile var enteredAtMs: Long = clock()
         private set
 
     private fun set(next: ConnectionState) {
-        if (mutableState.value != next) enteredAtMs = clock()
+        val now = clock()
+        if (mutableState.value != next) enteredAtMs = now
+        when (next) {
+            ConnectionState.CONNECTED -> if (mutableConnectedSince.value <= 0L) {
+                val restored = restoredSinceMs
+                mutableConnectedSince.value = if (restored in 1..now) restored else now
+            }
+            ConnectionState.CONNECTING -> Unit // a reconnect inside the session keeps its start
+            ConnectionState.DISCONNECTING, ConnectionState.DISCONNECTED, ConnectionState.ERROR -> {
+                mutableConnectedSince.value = 0L
+                restoredSinceMs = 0L
+            }
+        }
+        if (next == ConnectionState.CONNECTED) restoredSinceMs = 0L
         mutableState.value = next
+    }
+
+    /**
+     * The session start saved by an earlier process. Applied now when already connected without a
+     * start, otherwise to the next CONNECTED of this session (dropped by a disconnect or error).
+     */
+    @Synchronized
+    fun restoreConnectedSince(ms: Long) {
+        if (ms <= 0L || ms > clock()) return
+        if (mutableState.value == ConnectionState.CONNECTED) {
+            if (mutableConnectedSince.value <= 0L || ms < mutableConnectedSince.value) mutableConnectedSince.value = ms
+        } else {
+            restoredSinceMs = ms
+        }
     }
 
     @Synchronized

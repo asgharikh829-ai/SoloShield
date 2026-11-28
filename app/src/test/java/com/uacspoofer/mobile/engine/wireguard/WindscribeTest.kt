@@ -344,4 +344,41 @@ class WindscribeTest {
         WsClient(net2, clock = { 1 }, preferred = "dyn:saved.example.net").call(WsApi.session("T"))
         assertEquals(listOf("api.saved.example.net"), net2.seen)
     }
+
+    @Test fun textCaptchaIsDecodedFromBase64() {
+        val art = "  _  \n | | \n |_| \n"
+        val b64 = java.util.Base64.getEncoder().encodeToString(art.toByteArray())
+        val t = WsApi.parseAuthToken(JSONObject().put("token", "tok").put("captcha", JSONObject().put("ascii_art", b64)))
+        assertEquals(art, t.asciiCaptcha)
+        assertEquals("##\n##", WsApi.decodeCaptchaArt("##\n##"))
+    }
+
+    @Test fun signInRequestShapesMatchWsnet() {
+        val tok = WsApi.toHttp(WsApi.authToken(" user "), WsApi.PRIMARY, 1700000000L)
+        assertEquals("https://api.windscribe.com/AuthToken/login", tok.url)
+        assertEquals("POST", tok.method)
+        val tp = tok.body!!.split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        assertEquals("user", tp["username"]); assertEquals("ascii", tp["captcha_type"])
+        assertEquals("android", tp["platform"]); assertEquals("1700000000", tp["time"])
+        assertEquals(WsApi.clientAuthHash("1700000000"), tp["client_auth_hash"])
+        val login = WsApi.toHttp(WsApi.login("user", "p@ss&=", "", "tok", "ABCD"), WsApi.PRIMARY, 1700000000L)
+        assertEquals("https://api.windscribe.com/Session", login.url)
+        val lp = login.body!!.split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        assertEquals("p@ss&=", lp["password"]); assertEquals("4", lp["session_type_id"])
+        assertEquals("tok", lp["secure_token"]); assertEquals(WsApi.secureTokenSig("tok"), lp["secure_token_sig"])
+        assertEquals("ABCD", lp["captcha_solution"]); assertFalse(lp.containsKey("2fa_code"))
+        assertEquals("Windscribe/4.4 (android)", WsApi.USER_AGENT)
+    }
+
+    @Test fun everyAttemptIsLoggedWithoutSecrets() {
+        val lines = mutableListOf<String>()
+        val net = WsClient.Transport { h, _ ->
+            if (h.url.contains("windscribe.com")) 429 to """{"errorCode":707,"errorMessage":"Rate limited"}""" else throw IOException("x")
+        }
+        val a = WsClient(net, clock = { 1 }, onAttempt = { lines += it }).call(WsApi.login("user", "secretpw", "", "", ""))
+        assertTrue(a is WsApi.Answer.Error && a.code == 707)
+        assertEquals(1, lines.size)
+        assertTrue(lines[0].contains("POST Session") && lines[0].contains("HTTP 429") && lines[0].contains("errorCode=707"))
+        assertFalse(lines.any { it.contains("secretpw") || it.contains("user") && it.contains("username") })
+    }
 }

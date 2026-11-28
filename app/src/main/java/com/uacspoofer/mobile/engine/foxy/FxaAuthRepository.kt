@@ -105,6 +105,33 @@ class FxaAuthRepository(
             }
         }
 
+    /**
+     * Confirms an unverified sign-in with the 6-digit code Mozilla emailed
+     * (fxa-auth-server `POST /v1/session/verify_code`, Hawk-signed with the session token, the
+     * same call accounts.firefox.com's `signin_token_code` page makes).
+     */
+    suspend fun verifySessionCode(sessionToken: String, code: String) {
+        val clean = sessionToken.trim().lowercase()
+        val digits = FxaVerify.normalizeCode(code) ?: throw FxaApiError("Invalid verification code", 183, 400)
+        AppLogger.i(TAG, "session/verify_code: sending")
+        executeFxaRequest(
+            fullUrl = FxaVerify.endpoint(FoxyRemoteConfig.current.endpoints.controlPlane.recoveryStatus, "session/verify_code"),
+            jsonBody = FxaVerify.verifyBody(digits),
+            sessionToken = clean,
+        )
+        AppLogger.i(TAG, "session/verify_code: accepted")
+    }
+
+    /** Asks Mozilla to email a fresh sign-in code (`POST /v1/session/resend_code`). */
+    suspend fun resendSessionCode(sessionToken: String) {
+        AppLogger.i(TAG, "session/resend_code: sending")
+        executeFxaRequest(
+            fullUrl = FxaVerify.endpoint(FoxyRemoteConfig.current.endpoints.controlPlane.recoveryStatus, "session/resend_code"),
+            jsonBody = JSONObject(),
+            sessionToken = sessionToken.trim().lowercase(),
+        )
+    }
+
     suspend fun completeBrowserLogin(sessionToken: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             val epoch = tokenStore.sessionEpoch
@@ -312,11 +339,14 @@ class FxaAuthRepository(
                 confirmed = true
                 break
             }
+            if (attempt == 0) AppLogger.i(TAG, "sign-in: session not verified yet; waiting for the email / 2FA code")
             delay(CONFIRM_POLL_DELAY_MS)
         }
         if (!confirmed) {
+            AppLogger.w(TAG, "sign-in: session never became verified")
             throw FxaApiError("Sign-in verification timed out. Please try again.", null, 408)
         }
+        AppLogger.i(TAG, "sign-in: session verified, exchanging for VPN tokens")
         var tokenData: JSONObject? = null
         var lastError: Throwable? = null
         try {
@@ -658,3 +688,32 @@ private fun hkdf(
 private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
 private fun String.hexToBytes(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+/** Pure pieces of the email-code step (JVM-tested). */
+internal object FxaVerify {
+    private val CODE = Regex("^[0-9]{6,8}$")
+
+    /** Digits only (Persian/Arabic digits converted); null unless 6-8 digits. */
+    fun normalizeCode(raw: String): String? {
+        val ascii = buildString {
+            raw.forEach { ch ->
+                when (ch) {
+                    in '0'..'9' -> append(ch)
+                    in '\u06F0'..'\u06F9' -> append('0' + (ch - '\u06F0'))
+                    in '\u0660'..'\u0669' -> append('0' + (ch - '\u0660'))
+                    ' ', '-' -> Unit
+                    else -> append('x')
+                }
+            }
+        }
+        return ascii.takeIf { CODE.matches(it) }
+    }
+
+    /** `https://api.accounts.firefox.com/v1/<path>` on the same host as the status call. */
+    fun endpoint(statusUrl: String, path: String): String {
+        val base = statusUrl.substringBefore("/v1/", "https://api.accounts.firefox.com").trimEnd('/')
+        return "$base/v1/${path.trimStart('/')}"
+    }
+
+    fun verifyBody(code: String): JSONObject = JSONObject().put("code", code)
+}

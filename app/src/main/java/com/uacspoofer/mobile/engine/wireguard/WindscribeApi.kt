@@ -194,9 +194,27 @@ object WsApi {
         override fun toString(): String = "AuthToken(captcha=${asciiCaptcha != null || puzzleCaptcha})"
     }
 
+    /**
+     * The API sends the text captcha base64-encoded (Android-App AccessibleCaptchaDialog decodes it
+     * with Base64.DEFAULT before showing it). Decoded when it is valid base64 of readable text;
+     * an already-plain drawing is kept as is.
+     */
+    fun decodeCaptchaArt(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty() || !BASE64.matches(t.filterNot(Char::isWhitespace))) return raw
+        val text = runCatching { String(Base64Codec.decode(t), Charsets.UTF_8) }.getOrNull() ?: return raw
+        val readable = text.isNotBlank() && text.count { it == '\n' || it == '\r' || it == '\t' || (it.code in 32..0x7E) || it.code > 0x9F } == text.length
+        return if (readable && text.contains('\n')) text else raw
+    }
+
+    private val BASE64 = Regex("^[A-Za-z0-9+/]+={0,2}$")
+
+    /** The User-Agent wsnet's curl manager sends: `Windscribe/<app version> (<platform>)`. */
+    const val USER_AGENT = "Windscribe/$APP_VERSION ($PLATFORM)"
+
     fun parseAuthToken(data: JSONObject): AuthToken {
         val c = data.optJSONObject("captcha")
-        val ascii = c?.optString("ascii_art")?.takeIf { it.isNotBlank() }
+        val ascii = c?.optString("ascii_art")?.takeIf { it.isNotBlank() }?.let(::decodeCaptchaArt)
         val puzzle = ascii == null && c != null && c.has("background")
         return AuthToken(data.optString("token"), ascii, puzzle)
     }
@@ -411,6 +429,8 @@ class WsClient(
     private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
     private var preferred: String? = null,
     private val onWorking: (String) -> Unit = {},
+    /** One line per attempt (route, method + path, HTTP status or error). Never parameters. */
+    private val onAttempt: (String) -> Unit = {},
 ) {
     fun interface Transport {
         /** Returns HTTP status and body; throws IOException when the route did not answer. */
@@ -437,9 +457,17 @@ class WsClient(
             if (!tried.add(route.id)) return null
             val result = runCatching {
                 val (code, body) = transport.send(WsApi.toHttp(req, route, clock()), null)
-                accept(code, body) ?: throw IOException("route ${route.id}: HTTP $code, not an API answer")
+                val parsed = accept(code, body)
+                val err = (parsed as? WsApi.Answer.Error)?.let { " errorCode=${it.code}" }.orEmpty()
+                onAttempt("$req via ${route.id}: HTTP $code$err${if (parsed == null) " (not an API answer)" else ""}")
+                parsed ?: throw IOException("route ${route.id}: HTTP $code, not an API answer")
             }
-            result.exceptionOrNull()?.let { last = it.message ?: it.javaClass.simpleName }
+            result.exceptionOrNull()?.let {
+                last = it.message ?: it.javaClass.simpleName
+                if (it !is IOException || it.message?.startsWith("route ") != true) {
+                    onAttempt("$req via ${route.id}: ${it.javaClass.simpleName} ${it.message.orEmpty().take(80)}")
+                }
+            }
             val ok = result.getOrNull() ?: return null
             if (preferred != route.id) { preferred = route.id; onWorking(route.id) }
             return ok

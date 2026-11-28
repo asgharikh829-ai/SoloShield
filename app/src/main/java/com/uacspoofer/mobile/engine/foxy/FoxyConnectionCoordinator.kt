@@ -95,6 +95,10 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
         val auto = runCatching { com.uacspoofer.mobile.simorgh.auto.AutoConnector.running() }.getOrDefault(false)
         // The pass, the server list and the edge ping do not depend on each other's result
         // beyond list -> ping, so they run concurrently instead of strictly one after another.
+        // Control plane (Guardian pass, server list) the way the Firefox browser reaches it, with a
+        // split ClientHello when the plain handshake to Mozilla is reset (MozillaReach).
+        val reach = runCatching { MozillaReach.prepare() }.getOrDefault(MozillaReach.Mode.DIRECT)
+        AppLogger.i(TAG, "control plane reach: ${reach.id}")
         val (pass, ranked) = kotlinx.coroutines.coroutineScope {
             val passJob = async { bounded(90_000L, "proxy pass") { mintPass(account) } }
             val rankJob = async {
@@ -320,12 +324,8 @@ internal class FoxyConnectionCoordinator(private val service: VpnService) {
         (result.bytesPerSecond ?: 0L) >= FoxyProbe.GOOD_BYTES_PER_SECOND &&
             (result.latencyMs ?: Int.MAX_VALUE) <= FoxyProbe.GOOD_LATENCY_MS
 
-    private fun versionOrder(prefs: FoxyEngineSettings): List<Int> {
-        if (prefs.protocol != FoxyProtocol.AUTO) return listOf(prefs.protocol.version)
-        val base = listOf(3, 2, 1)
-        val last = prefs.lastGoodVersion
-        return if (last in base) listOf(last) + base.filter { it != last } else base
-    }
+    private fun versionOrder(prefs: FoxyEngineSettings): List<Int> =
+        FirefoxIpProtection.versionOrder(prefs.protocol, prefs.lastGoodVersion)
 
     private suspend fun loadCountries(): List<VpnCountry> {
         val client = ServerListClient(app)

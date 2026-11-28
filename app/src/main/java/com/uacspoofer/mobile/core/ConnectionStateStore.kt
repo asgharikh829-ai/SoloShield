@@ -25,6 +25,12 @@ object ConnectionStateStore {
     /** Short Persian reason for the last ERROR when the app knows it (permission denied...). */
     val errorHint: StateFlow<String?> = mutableErrorHint.asStateFlow()
 
+    /** Wall time the running session first connected (kept across in-session reconnects), or 0. */
+    val connectedSinceMs: StateFlow<Long> = machine.connectedSinceMs
+
+    /** See [ConnectionStateMachine.restoreConnectedSince]. */
+    fun restoreConnectedSince(ms: Long) = synchronized(lock) { machine.restoreConnectedSince(ms) }
+
     /** When the current state was entered (wall clock). */
     val enteredAtMs: Long get() = machine.enteredAtMs
 

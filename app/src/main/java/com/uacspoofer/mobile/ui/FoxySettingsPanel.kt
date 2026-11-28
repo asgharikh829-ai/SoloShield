@@ -263,7 +263,20 @@ private fun FoxyTransportCard() {
                 FoxyChip(homeText("Sign out", "خروج"), false) { account.signOut() }
             } else {
                 FoxyChip(homeText("Sign in to Mozilla VPN", "ورود به Mozilla VPN"), false) { message = null; signing = true }
+                FoxyChip(homeText("Sign in with Firefox browser", "ورود با مرورگر Firefox"), false) {
+                    com.uacspoofer.mobile.engine.foxy.MozillaBrowserLogin.start(context)
+                }
             }
+        }
+        val browserLogin by com.uacspoofer.mobile.engine.foxy.MozillaBrowserLogin.state.collectAsState()
+        when (val b = browserLogin) {
+            com.uacspoofer.mobile.engine.foxy.MozillaBrowserLogin.State.WaitingForBrowser ->
+                Text("ورود را در مرورگر کامل کن؛ بعد از ورود، Blackdey خودش باز می‌شود.", color = UacColors.TextSecondary, fontSize = 12.sp)
+            com.uacspoofer.mobile.engine.foxy.MozillaBrowserLogin.State.Exchanging ->
+                Text("در حال تکمیل ورود Mozilla VPN…", color = UacColors.TextSecondary, fontSize = 12.sp)
+            is com.uacspoofer.mobile.engine.foxy.MozillaBrowserLogin.State.Failed ->
+                Text(b.message, color = UacColors.ErrorRed, fontSize = 12.sp)
+            else -> Unit
         }
     }
     if (signing) {

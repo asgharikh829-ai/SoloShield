@@ -244,13 +244,15 @@ private fun StatusLine(state: ConnectionState, location: CurrentLocation) {
     }
 }
 
-/** HH:MM:SS of the running session. The only per-second update on home, and only this Text. */
+/**
+ * HH:MM:SS of the running session. The only per-second update on home, and only this Text.
+ * Anchored to [ConnectionStateStore.connectedSinceMs]: the time the session first connected,
+ * kept across in-session reconnects and screen changes (it is not composable state).
+ */
 @Composable
 private fun SessionClock() {
-    val context = LocalContext.current
-    val days by remember(context) { ProtectedTimeStore.get(context) }.days.collectAsStateWithLifecycle()
+    val start by ConnectionStateStore.connectedSinceMs.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val start = days.sessionStartMs
     LaunchedEffect(start) {
         // Disconnected: nothing to count, so no per-second recomposition at all.
         if (start <= 0) return@LaunchedEffect
@@ -259,7 +261,7 @@ private fun SessionClock() {
             delay(1_000L - now % 1_000L)
         }
     }
-    SText(if (start > 0) clock((now - start) / 1000) else "00:00:00", size = 19.sp, weight = FontWeight.SemiBold, ltr = true)
+    SText(sessionClockText(start, now), size = 19.sp, weight = FontWeight.SemiBold, ltr = true)
 }
 
 @Composable

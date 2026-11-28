@@ -141,7 +141,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null) handleQuickTileIntent(intent)
+        if (savedInstanceState == null && !com.uacspoofer.mobile.engine.foxy.MozillaBrowserLogin.handle(this, intent)) {
+            handleQuickTileIntent(intent)
+        }
         if (savedInstanceState == null) {
             window.decorView.post { AutoConnectCoordinator.tryStart(this, AutoConnectOrigin.APP_START) }
         }
@@ -155,6 +157,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (com.uacspoofer.mobile.engine.foxy.MozillaBrowserLogin.handle(this, intent)) return
         handleQuickTileIntent(intent)
     }
 

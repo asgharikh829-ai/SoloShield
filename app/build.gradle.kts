@@ -132,7 +132,7 @@ android {
             isEnable = true
             reset()
             include("armeabi-v7a", "arm64-v8a")
-            isUniversalApk = false
+            isUniversalApk = true
         }
     }
 
@@ -156,14 +156,14 @@ android {
 }
 
 /** Per-ABI version codes so each split updates over the previous build: base*10 + 1 (v7a) / + 2 (v8a). */
-val abiVersionSuffix = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2)
+val abiVersionSuffix = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "universal" to 3)
 
 android.applicationVariants.configureEach {
     val version = versionName
     val baseCode = versionCode
     outputs.configureEach {
         val apkOutput = this as com.android.build.gradle.internal.api.ApkVariantOutputImpl
-        val abi = apkOutput.getFilter("ABI") ?: "arm64-v8a"
+        val abi = apkOutput.getFilter("ABI") ?: "universal"
         apkOutput.versionCodeOverride = baseCode * 10 + (abiVersionSuffix[abi] ?: 0)
         if (gpsMockTest && buildType.name == "debug") {
             apkOutput.outputFileName = "Blackdey-${version}-gps-mock-test-${abi}.apk"

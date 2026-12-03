@@ -77,7 +77,7 @@ internal fun classifyApkAssetName(fileName: String): String? {
         APK_VARIANT_X86_64 in name -> APK_VARIANT_X86_64
         Regex("(^|[^a-z0-9])x86([^a-z0-9]|\\.apk$)").containsMatchIn(name) -> APK_VARIANT_X86
         APK_VARIANT_UNIVERSAL in name -> APK_VARIANT_UNIVERSAL
-        name == "app-release.apk" || name == "soloShield.apk" -> APK_VARIANT_UNIVERSAL
+        name == "app-release.apk" || name == "soloshield.apk" -> APK_VARIANT_UNIVERSAL
         else -> null
     }
 }

@@ -8,17 +8,17 @@ import org.junit.Test
 class UpdateFallbackTest {
     private fun json(tag: String, draft: Boolean = false, pre: Boolean = false, name: String = "") = """
         {"tag_name":"$tag","name":"$name","draft":$draft,"prerelease":$pre,"body":"notes",
-         "html_url":"https://github.com/luciferee6ih/blackdey/releases/tag/$tag",
+         "html_url":"https://github.com/asgharikh829-ai/SoloShield/releases/tag/$tag",
          "assets":[
            {"name":"uac-1.3.0-arm64-v8a.apk","browser_download_url":"https://x/uac.apk"},
-           {"name":"Blackdey-1.3.0-arm64-v8a.apk","browser_download_url":"https://x/blackdey.apk"},
-           {"name":"Blackdey-1.3.0-universal.apk","browser_download_url":"https://x/u.apk"}]}
+           {"name":"SoloShield-1.3.0-arm64-v8a.apk","browser_download_url":"https://x/soloshield.apk"},
+           {"name":"SoloShield-1.3.0-universal.apk","browser_download_url":"https://x/u.apk"}]}
     """.trimIndent()
 
-    @Test fun prefersBlackdeyAssetAndTitleFallback() {
+    @Test fun prefersSoloShieldAssetAndTitleFallback() {
         val r = parseReleaseJson(json("v1.3.0"), APK_VARIANT_ARM64)!!
-        assertEquals("Blackdey-1.3.0-arm64-v8a.apk", r.apkName)
-        assertEquals("Blackdey 1.3.0", r.title)
+        assertEquals("SoloShield-1.3.0-arm64-v8a.apk", r.apkName)
+        assertEquals("SoloShield 1.3.0", r.title)
         assertEquals("1.3.0", r.version)
     }
 
@@ -36,19 +36,19 @@ class UpdateFallbackTest {
     }
 
     @Test fun redirectGivesTagAndAssetUrl() {
-        assertEquals("v1.4.2", tagFromLatestRedirect("https://github.com/luciferee6ih/blackdey/releases/tag/v1.4.2"))
-        assertEquals("v1.4.2", tagFromLatestRedirect("https://github.com/luciferee6ih/blackdey/releases/tag/v1.4.2/"))
-        assertNull(tagFromLatestRedirect("https://github.com/luciferee6ih/blackdey/releases"))
+        assertEquals("v1.4.2", tagFromLatestRedirect("https://github.com/luciferee6ih/soloshield/releases/tag/v1.4.2"))
+        assertEquals("v1.4.2", tagFromLatestRedirect("https://github.com/luciferee6ih/soloshield/releases/tag/v1.4.2/"))
+        assertNull(tagFromLatestRedirect("https://github.com/luciferee6ih/soloshield/releases"))
         assertNull(tagFromLatestRedirect(null))
         val r = releaseFromTag("v1.4.2", APK_VARIANT_ARM64)!!
-        assertEquals("Blackdey-1.4.2-arm64-v8a.apk", r.apkName)
-        assertEquals("https://github.com/luciferee6ih/blackdey/releases/download/v1.4.2/Blackdey-1.4.2-arm64-v8a.apk", r.apkUrl)
+        assertEquals("SoloShield-1.4.2-arm64-v8a.apk", r.apkName)
+        assertEquals("https://github.com/luciferee6ih/soloshield/releases/download/v1.4.2/SoloShield-1.4.2-arm64-v8a.apk", r.apkUrl)
         assertNull(releaseFromTag("latest", APK_VARIANT_ARM64))
         assertEquals(UpdateCheckResult.Current, decideUpdate(r, "1.4.2"))
     }
 
     @Test fun scoringNoLongerPrefersUacNames() {
-        assertEquals(120, scoreReleaseApk("Blackdey-1.3.0-arm64-v8a.apk", APK_VARIANT_ARM64))
+        assertEquals(120, scoreReleaseApk("SoloShield-1.3.0-arm64-v8a.apk", APK_VARIANT_ARM64))
         assertEquals(100, scoreReleaseApk("uac-1.3.0-arm64-v8a.apk", APK_VARIANT_ARM64))
     }
 }

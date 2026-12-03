@@ -40,7 +40,6 @@ jobs:
             mkdir -p "$(dirname "$out")"
             if ! GOOS=android GOARCH="$2" GOARM="$3" CGO_ENABLED=0 go build -trimpath -buildvcs=false \
                 -tags with_quic,with_utls -ldflags "-s -w -buildid=" -o "$out" ./cmd/sing-box; then
-              # Fallback: link with the NDK toolchain when the pure-Go build is refused for this target.
               cc="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/$4"
               GOOS=android GOARCH="$2" GOARM="$3" CGO_ENABLED=1 CC="$cc" go build -trimpath -buildvcs=false \
                 -tags with_quic,with_utls -ldflags "-s -w -buildid=" -o "$out" ./cmd/sing-box
@@ -50,10 +49,6 @@ jobs:
           export ANDROID_NDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/26.3.11579264"
           build_one arm64-v8a arm64 "" aarch64-linux-android24-clang
           build_one armeabi-v7a arm 7 armv7a-linux-androideabi24-clang
-      # Geph engine: geph5-client built from Geph's public source (MPL-2.0), pinned to the tag
-      # geph5-client-v0.5.5 = commit cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35, for the two APK ABIs.
-      # Placed as jniLibs/<abi>/libgeph.so and exec'd from nativeLibraryDir like libfoxybox.so.
-      # The two binaries are cached per commit + toolchain, so only the first run pays for the build.
       - name: Restore Geph binaries
         id: geph-cache
         uses: actions/cache@v4
@@ -96,14 +91,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           SIGN_DIR="$RUNNER_TEMP/signing"
           KEYSTORE="$SIGN_DIR/release.jks"
           PROPS="$SIGN_DIR/signing.properties"
-
           mkdir -p "$SIGN_DIR"
           chmod 700 "$SIGN_DIR"
-
           if [[ -n "${KEYSTORE_B64:-}" && -n "${KEY_PASSWORD_SECRET:-}" ]]; then
             echo "Using configured GitHub signing keystore."
             printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
@@ -113,7 +105,6 @@ jobs:
             echo "No signing secrets found. Generating temporary PKCS12 certificate."
             STORE_PASS="soloshield123"
             KEY_PASS="soloshield123"
-
             rm -f "$KEYSTORE"
             keytool -genkeypair \
               -alias simorgh \
@@ -127,13 +118,8 @@ jobs:
               -dname "CN=SoloShield Temporary Signing, OU=Build, O=SoloShield, L=Unknown, ST=Unknown, C=DE" \
               -noprompt
           fi
-
           chmod 600 "$KEYSTORE"
-
-          # Fail early if the keystore cannot be read or the expected alias is missing.
           keytool -list -keystore "$KEYSTORE" -alias simorgh -storepass "$STORE_PASS"
-
-          # Extract the SHA-256 fingerprint from the exact certificate used to sign this APK.
           FINGERPRINT="$(
             keytool -exportcert -alias simorgh -keystore "$KEYSTORE" -storepass "$STORE_PASS" |
               openssl dgst -sha256 |
@@ -141,7 +127,6 @@ jobs:
               sed 's/../&:/g; s/:$//'
           )"
           echo "Signing certificate SHA-256: $FINGERPRINT"
-
           {
             printf 'storeFile=release.jks\n'
             printf 'storePassword=%s\n' "$STORE_PASS"
@@ -149,55 +134,46 @@ jobs:
             printf 'keyPassword=%s\n' "$KEY_PASS"
           } > "$PROPS"
           chmod 600 "$PROPS"
-
           {
             echo "SIGNING_PROPERTIES=$PROPS"
             echo "SIGNING_CERT_SHA256=$FINGERPRINT"
             echo "SIGNING_STORE_PASSWORD=$STORE_PASS"
             echo "SIGNING_KEY_PASSWORD=$KEY_PASS"
           } >> "$GITHUB_ENV"
-
       - name: Assemble release
         env:
           SIGNING_PROPERTIES: ${{ runner.temp }}/signing/signing.properties
         run: |
           set -euo pipefail
           chmod +x gradlew
-
           ./gradlew :app:assembleRelease \
             -PsigningCertSha256="$SIGNING_CERT_SHA256" \
             --stacktrace --no-daemon
-
           v=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
-          for abi in armeabi-v7a arm64-v8a universal; do
-            apk="app/build/outputs/apk/release/SoloShield-$v-$abi.apk"
-            test -f "$apk" || { echo "missing $apk"; ls -l app/build/outputs/apk/release; exit 1; }
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
-          done
-          ls -l app/build/outputs/apk/release
+          apk="app/build/outputs/apk/release/SoloShield-$v-arm64-v8a.apk"
+          test -f "$apk" || { echo "missing $apk"; ls -l app/build/outputs/apk/release; exit 1; }
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          ls -lh "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: SoloShield-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: SoloShield-arm64-v8a
+          path: app/build/outputs/apk/release/SoloShield-*-arm64-v8a.apk
           retention-days: 14
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" app/build/outputs/apk/release/SoloShield-*-armeabi-v7a.apk app/build/outputs/apk/release/SoloShield-*-arm64-v8a.apk app/build/outputs/apk/release/SoloShield-*-universal.apk --title "SoloShield $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" app/build/outputs/apk/release/SoloShield-*-arm64-v8a.apk --title "SoloShield $GITHUB_REF_NAME" --generate-notes
       - name: Publish APK to apk-builds branch
         if: github.ref == 'refs/heads/main'
         run: |
-          mkdir /tmp/out && cp app/build/outputs/apk/release/*.apk /tmp/out/
+          mkdir /tmp/out && cp app/build/outputs/apk/release/SoloShield-*-arm64-v8a.apk /tmp/out/
           cd /tmp/out
           git init -q -b apk-builds
           git -c user.name=simorgh-ci -c user.email=ci@users.noreply.github.com add -A
-          git -c user.name=simorgh-ci -c user.email=ci@users.noreply.github.com commit -qm "APK ${GITHUB_SHA::7}"
+          git -c user.name=simorgh-ci -c user.email=ci@users.noreply.github.com commit -qm "SoloShield arm64 APK ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" apk-builds
-
   shots:
-    # UI screenshots of the 1.0.2 shell rendered with Robolectric (native graphics, x86_64).
-    # Informational only: it never blocks the APK build.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -234,4 +210,3 @@ jobs:
           name: shell-shots
           path: app/build/shots/*.png
           retention-days: 14
-

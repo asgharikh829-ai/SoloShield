@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   SoloShield brand assets: geometric shield mark with neon-green accent.
-  Source art: logo mark 724 px square, wordmark (mark + BLACKDEY + بلک دی).
+  Source art: logo mark 724 px square, wordmark (mark + SoloShield).
   Launcher: mipmap-*/ic_launcher.png (legacy, rounded square), ic_launcher_round.png,
   mipmap-anydpi-v26/ic_launcher*.xml (adaptive: black background + ic_launcher_foreground,
   ic_launcher_monochrome for themed icons). Notification: drawable-*/ic_stat_uac.png and

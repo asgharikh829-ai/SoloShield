@@ -216,7 +216,7 @@ internal fun ReportPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
         }
     }
     val device = remember {
-        "Blackdey ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n${Build.MANUFACTURER} ${Build.MODEL}"
+        "SoloShield ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n${Build.MANUFACTURER} ${Build.MODEL}"
     }
     SubPage("گزارش مشکل", onBack, subtitle = "همراه پیامتان در تلگرام بفرستید") {
         item(key = "how") {
@@ -242,12 +242,12 @@ internal fun ReportPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
                     tint = if (hasCrash) sx.bad else sx.textDim,
                     onClick = if (hasCrash) ({
                         val payload = CrashReportStore.copyPayload(context)
-                        if (!payload.isNullOrBlank()) { copyToClipboard(context, "Blackdey crash report", payload); notice = "گزارش خطا کپی شد" }
+                        if (!payload.isNullOrBlank()) { copyToClipboard(context, "SoloShield crash report", payload); notice = "گزارش خطا کپی شد" }
                     }) else null,
                 )
                 RowDivider()
                 SRow(Icons.Outlined.PhoneAndroid, "مشخصات دستگاه", device.replace("\n", " · ")) {
-                    copyToClipboard(context, "Blackdey device", device); notice = "مشخصات کپی شد"
+                    copyToClipboard(context, "SoloShield device", device); notice = "مشخصات کپی شد"
                 }
             }
         }
@@ -303,14 +303,14 @@ internal fun SharePage(onBack: () -> Unit) {
         if (subs.isEmpty()) item(key = "subs-empty") { EmptyState("لینک اشتراکی اضافه نشده است.") }
         items(subs, key = { "s:" + it.id }) { s ->
             ShareRow(null, s.name.ifBlank { "اشتراک" }, "${s.profileIds.size} کانفیگ", onCopy = {
-                copyToClipboard(context, "Blackdey subscription", s.url); notice = "لینک اشتراک کپی شد"
+                copyToClipboard(context, "SoloShield subscription", s.url); notice = "لینک اشتراک کپی شد"
             }, onQr = { qr = s.name to s.url }, onShare = { shareText(context, s.url) })
         }
         item(key = "cfg-h") {
             SectionTitle("کانفیگ‌ها") {
                 val all = configs.orEmpty()
                 if (all.isNotEmpty()) SChip("کپی همه", icon = Icons.Outlined.ContentCopy, onClick = {
-                    copyToClipboard(context, "Blackdey configurations", all.joinToString("\n") { it.payload }); notice = "${all.size} کانفیگ کپی شد"
+                    copyToClipboard(context, "SoloShield configurations", all.joinToString("\n") { it.payload }); notice = "${all.size} کانفیگ کپی شد"
                 })
             }
         }
@@ -319,7 +319,7 @@ internal fun SharePage(onBack: () -> Unit) {
         else if (list.isEmpty()) item(key = "cfg-empty") { EmptyState("کانفیگی اضافه نشده است.") }
         else items(list, key = { "c:" + it.key }) { c ->
             ShareRow(c.code, c.title, c.subtitle, onCopy = {
-                copyToClipboard(context, "Blackdey configuration", c.payload); notice = "کانفیگ کپی شد"
+                copyToClipboard(context, "SoloShield configuration", c.payload); notice = "کانفیگ کپی شد"
             }, onQr = { qr = c.title to c.payload }, onShare = { shareText(context, c.payload) })
         }
     }

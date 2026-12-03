@@ -91,33 +91,100 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Prepare release signing
         env:
-          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
-          KEY_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          KEYSTORE_B64: \${{ secrets.SIGNING_KEYSTORE_B64 }}
+          KEY_PASSWORD_SECRET: \${{ secrets.SIGNING_PASSWORD }}
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/signing"
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
-          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=simorgh\nkeyPassword=%s\n' "$KEY_PASSWORD" "$KEY_PASSWORD" > "$RUNNER_TEMP/signing/signing.properties"
+          set -euo pipefail
+
+          SIGN_DIR="$RUNNER_TEMP/signing"
+          KEYSTORE="$SIGN_DIR/release.jks"
+          PROPS="$SIGN_DIR/signing.properties"
+
+          mkdir -p "$SIGN_DIR"
+          chmod 700 "$SIGN_DIR"
+
+          if [[ -n "\${KEYSTORE_B64:-}" && -n "\${KEY_PASSWORD_SECRET:-}" ]]; then
+            echo "Using configured GitHub signing keystore."
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+            STORE_PASS="$KEY_PASSWORD_SECRET"
+            KEY_PASS="$KEY_PASSWORD_SECRET"
+          else
+            echo "No signing secrets found. Generating temporary PKCS12 certificate."
+            STORE_PASS="soloshield123"
+            KEY_PASS="soloshield123"
+
+            rm -f "$KEYSTORE"
+            keytool -genkeypair \
+              -alias simorgh \
+              -keyalg RSA \
+              -keysize 3072 \
+              -validity 10000 \
+              -storetype PKCS12 \
+              -keystore "$KEYSTORE" \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=SoloShield Temporary Signing, OU=Build, O=SoloShield, L=Unknown, ST=Unknown, C=DE" \
+              -noprompt
+          fi
+
+          chmod 600 "$KEYSTORE"
+
+          # Fail early if the keystore cannot be read or the expected alias is missing.
+          keytool -list -keystore "$KEYSTORE" -alias simorgh -storepass "$STORE_PASS"
+
+          # Extract the SHA-256 fingerprint from the exact certificate used to sign this APK.
+          FINGERPRINT="$(
+            keytool -exportcert -alias simorgh -keystore "$KEYSTORE" -storepass "$STORE_PASS" |
+              openssl dgst -sha256 |
+              awk '{print toupper($NF)}' |
+              sed 's/../&:/g; s/:$//'
+          )"
+          echo "Signing certificate SHA-256: $FINGERPRINT"
+
+          {
+            printf 'storeFile=release.jks\n'
+            printf 'storePassword=%s\n' "$STORE_PASS"
+            printf 'keyAlias=simorgh\n'
+            printf 'keyPassword=%s\n' "$KEY_PASS"
+          } > "$PROPS"
+          chmod 600 "$PROPS"
+
+          {
+            echo "SIGNING_PROPERTIES=$PROPS"
+            echo "SIGNING_CERT_SHA256=$FINGERPRINT"
+            echo "SIGNING_STORE_PASSWORD=$STORE_PASS"
+            echo "SIGNING_KEY_PASSWORD=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+
       - name: Assemble release
         env:
-          SIGNING_PROPERTIES: ${{ runner.temp }}/signing/signing.properties
+          SIGNING_PROPERTIES: \${{ runner.temp }}/signing/signing.properties
         run: |
+          set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --stacktrace --no-daemon
+
+          ./gradlew :app:assembleRelease \
+            -PsigningCertSha256="$SIGNING_CERT_SHA256" \
+            --stacktrace --no-daemon
+
           v=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
           for abi in armeabi-v7a arm64-v8a universal; do
-            test -f "app/build/outputs/apk/release/Blackdey-$v-$abi.apk" || { echo "missing Blackdey-$v-$abi.apk"; ls app/build/outputs/apk/release; exit 1; }
+            apk="app/build/outputs/apk/release/SoloShield-$v-$abi.apk"
+            test -f "$apk" || { echo "missing $apk"; ls -l app/build/outputs/apk/release; exit 1; }
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
           done
           ls -l app/build/outputs/apk/release
       - uses: actions/upload-artifact@v4
         with:
-          name: Blackdey-apk
+          name: SoloShield-apk
           path: app/build/outputs/apk/release/*.apk
           retention-days: 14
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" app/build/outputs/apk/release/Blackdey-*-armeabi-v7a.apk app/build/outputs/apk/release/Blackdey-*-arm64-v8a.apk app/build/outputs/apk/release/Blackdey-*-universal.apk --title "Blackdey $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" app/build/outputs/apk/release/SoloShield-*-armeabi-v7a.apk app/build/outputs/apk/release/SoloShield-*-arm64-v8a.apk app/build/outputs/apk/release/SoloShield-*-universal.apk --title "SoloShield $GITHUB_REF_NAME" --generate-notes
       - name: Publish APK to apk-builds branch
         if: github.ref == 'refs/heads/main'
         run: |

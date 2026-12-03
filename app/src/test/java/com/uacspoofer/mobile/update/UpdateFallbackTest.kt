@@ -36,13 +36,13 @@ class UpdateFallbackTest {
     }
 
     @Test fun redirectGivesTagAndAssetUrl() {
-        assertEquals("v1.4.2", tagFromLatestRedirect("https://github.com/luciferee6ih/soloshield/releases/tag/v1.4.2"))
-        assertEquals("v1.4.2", tagFromLatestRedirect("https://github.com/luciferee6ih/soloshield/releases/tag/v1.4.2/"))
-        assertNull(tagFromLatestRedirect("https://github.com/luciferee6ih/soloshield/releases"))
+        assertEquals("v1.4.2", tagFromLatestRedirect("https://github.com/asgharikh829-ai/SoloShield/releases/tag/v1.4.2"))
+        assertEquals("v1.4.2", tagFromLatestRedirect("https://github.com/asgharikh829-ai/SoloShield/releases/tag/v1.4.2/"))
+        assertNull(tagFromLatestRedirect("https://github.com/asgharikh829-ai/SoloShield/releases"))
         assertNull(tagFromLatestRedirect(null))
         val r = releaseFromTag("v1.4.2", APK_VARIANT_ARM64)!!
         assertEquals("SoloShield-1.4.2-arm64-v8a.apk", r.apkName)
-        assertEquals("https://github.com/luciferee6ih/soloshield/releases/download/v1.4.2/SoloShield-1.4.2-arm64-v8a.apk", r.apkUrl)
+        assertEquals("https://github.com/asgharikh829-ai/SoloShield/releases/download/v1.4.2/SoloShield-1.4.2-arm64-v8a.apk", r.apkUrl)
         assertNull(releaseFromTag("latest", APK_VARIANT_ARM64))
         assertEquals(UpdateCheckResult.Current, decideUpdate(r, "1.4.2"))
     }

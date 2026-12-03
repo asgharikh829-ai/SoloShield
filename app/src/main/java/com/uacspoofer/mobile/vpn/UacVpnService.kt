@@ -3043,7 +3043,7 @@ class UacVpnService : VpnService() {
         val message = if (engineStatus) engineConnectedLabel() else getString(textRes)
         val country = connectedCountryFor(textRes)
         val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_uac)
+            .setSmallIcon(R.drawable.ic_stat_soloshield)
             .setContentTitle(com.uacspoofer.mobile.logging.BrandText.apply(message))
         if (country != null) {
             val label = countryLabel(country)

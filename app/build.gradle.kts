@@ -36,7 +36,7 @@ android {
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
-        applicationId = "app.simorgh.vpn"
+        applicationId = "app.soloshield.vpn"
         minSdk = 24
         targetSdk = 35
         versionCode = 8
@@ -125,7 +125,7 @@ android {
         buildConfig = true
     }
 
-    // One APK per ABI (no universal APK): Blackdey-<version>-armeabi-v7a.apk and -arm64-v8a.apk.
+    // One APK per ABI (no universal APK): SoloShield-<version>-armeabi-v7a.apk and -arm64-v8a.apk.
     // The split list also limits the CMake build to these two ABIs.
     splits {
         abi {
@@ -166,9 +166,9 @@ android.applicationVariants.configureEach {
         val abi = apkOutput.getFilter("ABI") ?: "universal"
         apkOutput.versionCodeOverride = baseCode * 10 + (abiVersionSuffix[abi] ?: 0)
         if (gpsMockTest && buildType.name == "debug") {
-            apkOutput.outputFileName = "Blackdey-${version}-gps-mock-test-${abi}.apk"
+            apkOutput.outputFileName = "SoloShield-${version}-gps-mock-test-${abi}.apk"
         } else if (buildType.name == "release") {
-            apkOutput.outputFileName = "Blackdey-${version}-${abi}.apk"
+            apkOutput.outputFileName = "SoloShield-${version}-${abi}.apk"
         }
     }
 }

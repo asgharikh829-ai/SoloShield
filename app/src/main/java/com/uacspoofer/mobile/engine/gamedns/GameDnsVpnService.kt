@@ -140,7 +140,7 @@ class GameDnsVpnService : VpnService() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, GameDnsVpnService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_uac)
+            .setSmallIcon(R.drawable.ic_stat_soloshield)
             .setContentTitle("DNS بازی روشن است")
             .setContentText("فقط DNS از بلک دی می‌گذرد · $primary")
             .setOngoing(true)

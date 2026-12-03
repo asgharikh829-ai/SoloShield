@@ -58,7 +58,7 @@ internal object ExtrasNotifications {
         if (!canPost(context)) return
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
-            .setSmallIcon(R.drawable.ic_stat_vpn)
+            .setSmallIcon(R.drawable.ic_stat_soloshield)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

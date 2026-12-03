@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SoloShield</string>
-    <string name="vpn_channel_name">اتصال بلک دی</string>
+    <string name="vpn_channel_name">اتصال SoloShield</string>
     <string name="vpn_channel_description">وضعیت اتصال تونل و پراکسی</string>
     <string name="vpn_connecting_notification">در حال اتصال…</string>
-<string name="vpn_connected_notification">بلک دی متصل است</string>
+<string name="vpn_connected_notification">SoloShield متصل است</string>
     <string name="notification_engine_connected">%1$s متصل</string>
     <string name="notification_engine_state">متصل</string>
     <string name="proxy_connecting_notification">در حال راه‌اندازی پراکسی SOCKS5…</string>

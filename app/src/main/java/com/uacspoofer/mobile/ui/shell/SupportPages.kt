@@ -128,7 +128,7 @@ internal fun copyToClipboard(context: Context, label: String, text: String) {
     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
-internal fun shareText(context: Context, text: String, subject: String = "Blackdey") {
+internal fun shareText(context: Context, text: String, subject: String = "SoloShield") {
     runCatching {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, subject)
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -183,7 +183,7 @@ internal fun SupportPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
         }
         item(key = "about") {
             SGroup("درباره") {
-                SRow(Icons.Outlined.Link, "کد منبع", "github.com/luciferee6ih/blackdey") { openUrl(context, AppUpdateManager.REPOSITORY_URL) }
+                SRow(Icons.Outlined.Link, "کد منبع", "github.com/asgharikh829-ai/SoloShield") { openUrl(context, AppUpdateManager.REPOSITORY_URL) }
                 RowDivider()
                 SRow(Icons.Outlined.Gavel, "مجوزها", "AGPL-3.0 و کتابخانه‌های متن‌باز") { licenses = true }
                 RowDivider()

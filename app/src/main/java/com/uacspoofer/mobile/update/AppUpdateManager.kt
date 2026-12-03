@@ -66,7 +66,7 @@ internal class AppUpdateManager(context: Context) {
             readTimeout = NETWORK_TIMEOUT_MS
             requestMethod = "GET"
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "Blackdey/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("User-Agent", "SoloShield/${BuildConfig.VERSION_NAME}")
         }
         try {
             val status = connection.responseCode
@@ -159,9 +159,9 @@ internal class AppUpdateManager(context: Context) {
     }
 
     companion object {
-        internal const val REPOSITORY_URL = "https://github.com/luciferee6ih/blackdey"
+        internal const val REPOSITORY_URL = "https://github.com/asgharikh829-ai/SoloShield"
         internal const val RELEASES_URL = "$REPOSITORY_URL/releases"
-        private const val LATEST_RELEASE_API = "https://api.github.com/repos/luciferee6ih/blackdey/releases/latest"
+        private const val LATEST_RELEASE_API = "https://api.github.com/repos/asgharikh829-ai/SoloShield/releases/latest"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val PREFERENCES_NAME = "app_update_state"
         private const val NETWORK_TIMEOUT_MS = 12_000

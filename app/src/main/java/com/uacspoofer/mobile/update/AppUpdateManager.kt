@@ -229,7 +229,7 @@ internal fun parseReleaseJson(jsonText: String, installedVariant: String): AppRe
 /** Release built from a tag alone (API unreachable): the asset follows the published name pattern. */
 internal fun releaseFromTag(tag: String, installedVariant: String): AppRelease? {
     val version = extractVersion(tag) ?: return null
-    val name = blackdeyApkName(version, installedVariant)
+    val name = soloShieldApkName(version, installedVariant)
     return AppRelease(
         version = version,
         tagName = tag,

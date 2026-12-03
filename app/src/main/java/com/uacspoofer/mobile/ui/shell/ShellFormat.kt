@@ -114,8 +114,8 @@ fun mbps(v: Double?): String = when {
 }
 
 /** Official channel (owner, 1.1). */
-const val SIMORGH_TELEGRAM_HANDLE = "@theacproject"
-const val SIMORGH_TELEGRAM_URL = "https://t.me/theacproject"
+const val SIMORGH_TELEGRAM_HANDLE = "@adamak_koochoolo"
+const val SIMORGH_TELEGRAM_URL = "https://t.me/adamak_koochoolo"
 
 /** Support and troubleshooting group, next to the channel everywhere users ask for help. */
 const val SIMORGH_SUPPORT_GROUP_HANDLE = "@theacprojectgp"

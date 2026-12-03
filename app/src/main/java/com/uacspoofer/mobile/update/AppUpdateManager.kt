@@ -83,7 +83,7 @@ internal class AppUpdateManager(context: Context) {
             readTimeout = NETWORK_TIMEOUT_MS
             instanceFollowRedirects = false
             requestMethod = "HEAD"
-            setRequestProperty("User-Agent", "Blackdey/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("User-Agent", "SoloShield/${BuildConfig.VERSION_NAME}")
         }
         try {
             connection.responseCode
@@ -105,9 +105,9 @@ internal class AppUpdateManager(context: Context) {
         val downloadManager = appContext.getSystemService(DownloadManager::class.java)
             ?: error("Android Download Manager is unavailable")
         val safeVersion = release.version.replace(Regex("[^0-9A-Za-z._-]"), "_")
-        val fileName = "Blackdey-$safeVersion-${System.currentTimeMillis()}.apk"
+        val fileName = "SoloShield-$safeVersion-${System.currentTimeMillis()}.apk"
         val request = DownloadManager.Request(Uri.parse(release.apkUrl))
-            .setTitle("Blackdey ${release.version}")
+            .setTitle("SoloShield ${release.version}")
             .setDescription("Downloading the verified GitHub release")
             .setMimeType(APK_MIME_TYPE)
             .setAllowedOverMetered(true)
@@ -218,7 +218,7 @@ internal fun parseReleaseJson(jsonText: String, installedVariant: String): AppRe
     return AppRelease(
         version = version,
         tagName = tagName,
-        title = root.optString("name").ifBlank { "Blackdey $version" },
+        title = root.optString("name").ifBlank { "SoloShield $version" },
         notes = root.optString("body"),
         apkName = apk.name,
         apkUrl = apk.url,
@@ -229,11 +229,11 @@ internal fun parseReleaseJson(jsonText: String, installedVariant: String): AppRe
 /** Release built from a tag alone (API unreachable): the asset follows the published name pattern. */
 internal fun releaseFromTag(tag: String, installedVariant: String): AppRelease? {
     val version = extractVersion(tag) ?: return null
-    val name = blackdeyApkName(version, installedVariant)
+    val name = SoloShieldApkName(version, installedVariant)
     return AppRelease(
         version = version,
         tagName = tag,
-        title = "Blackdey $version",
+        title = "SoloShield $version",
         notes = "",
         apkName = name,
         apkUrl = releaseDownloadUrl(AppUpdateManager.REPOSITORY_URL, tag, name),

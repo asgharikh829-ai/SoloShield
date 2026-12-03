@@ -193,7 +193,7 @@ internal fun SettingsScreen(
     val tileAlreadyAddedMessage = homeText("Tile is already in Quick Settings", "این دکمه از قبل در تنظیمات سریع هست")
     val tileNotAddedMessage = homeText("Tile was not added", "دکمه اضافه نشد")
     val tileManualMessage = homeText(
-        "Open Quick Settings edit mode and drag Blackdey into the panel",
+        "Open Quick Settings edit mode and drag SoloShield into the panel",
         "پنل تنظیمات سریع را باز کنید. در بخش ویرایش، دکمهٔ Blackdey را به پنل بکشید.",
     )
     val tileErrorMessage = homeText("Could not request the tile", "درخواست افزودن دکمه انجام نشد")

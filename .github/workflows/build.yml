@@ -91,8 +91,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Prepare release signing
         env:
-          KEYSTORE_B64: \${{ secrets.SIGNING_KEYSTORE_B64 }}
-          KEY_PASSWORD_SECRET: \${{ secrets.SIGNING_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          KEY_PASSWORD_SECRET: ${{ secrets.SIGNING_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -104,7 +104,7 @@ jobs:
           mkdir -p "$SIGN_DIR"
           chmod 700 "$SIGN_DIR"
 
-          if [[ -n "\${KEYSTORE_B64:-}" && -n "\${KEY_PASSWORD_SECRET:-}" ]]; then
+          if [[ -n "${KEYSTORE_B64:-}" && -n "${KEY_PASSWORD_SECRET:-}" ]]; then
             echo "Using configured GitHub signing keystore."
             printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
             STORE_PASS="$KEY_PASSWORD_SECRET"
@@ -159,7 +159,7 @@ jobs:
 
       - name: Assemble release
         env:
-          SIGNING_PROPERTIES: \${{ runner.temp }}/signing/signing.properties
+          SIGNING_PROPERTIES: ${{ runner.temp }}/signing/signing.properties
         run: |
           set -euo pipefail
           chmod +x gradlew

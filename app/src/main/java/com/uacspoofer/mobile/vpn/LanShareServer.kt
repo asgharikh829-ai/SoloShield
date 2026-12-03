@@ -6,6 +6,7 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.PushbackInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -83,9 +84,14 @@ internal class LanShareServer(
             client.tcpNoDelay = true
             client.keepAlive = true
             client.soTimeout = HANDSHAKE_TIMEOUT_MS
-            val input = BufferedInputStream(client.getInputStream())
+       val pushback = PushbackInputStream(client.getInputStream(), 1)
+            val firstByte = pushback.read()
+            if (firstByte == -1) return
+            pushback.unread(firstByte)
+            val input = BufferedInputStream(pushback)
             val output = client.getOutputStream()
-            val http = if (mode == LanShareMode.PLAYSTATION_5) LanHttpProtocol.read(input) else null
+            val isHttp = mode == LanShareMode.PLAYSTATION_5 || firstByte != 0x05
+            val http = if (isHttp) LanHttpProtocol.read(input) else null
             val request = if (http != null) {
                 LanShareSocks.request(http.host, http.port)
             } else {
